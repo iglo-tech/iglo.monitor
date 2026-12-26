@@ -140,6 +140,25 @@ test.describe("after a login", () => {
         await login(page);
     });
 
+    test("a monitor that is too large to send is explained, and the form keeps it", async ({ page }) => {
+        await page.goto("./add");
+        await page.getByTestId("monitor-type-select").selectOption("manual");
+        await page.getByTestId("friendly-name-input").fill("too large");
+        const description = page.locator("#description");
+        const long = "x".repeat(4 * 1024 * 1024);
+        await description.fill(long);
+        const save = page.getByTestId("save-button");
+        await save.click();
+        await expect(toast(page, "This is too large to send. Shorten the longest text and try again.")).toHaveCount(1);
+        await expect(page.locator(".lost-connection")).toHaveCount(0);
+        expect(connection.sent).not.toContain("add");
+        expect(await description.evaluate((input: HTMLInputElement) => input.value.length)).toBe(long.length);
+
+        await description.fill("short");
+        await save.click();
+        await expect(names(page, "too large")).toBeVisible();
+    });
+
     test("a new monitor whose reply was lost is not sent again on its own", async ({ page }) => {
         await page.goto("./add");
         await page.getByTestId("monitor-type-select").selectOption("manual");

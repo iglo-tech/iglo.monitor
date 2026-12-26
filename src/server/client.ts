@@ -1,7 +1,8 @@
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type { BunRealtimeAdapter, Emitter, EventCheck } from "@/server/bun-websocket-server";
-import type { createVersionChecker } from "@/server/check-version";
+import { VersionChecker } from "@/server/check-version";
+import { version } from "@/package-meta";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { logSettings } from "@/server/logger";
 import { ApiKeyRepository } from "@/server/repositories/api-keys";
@@ -136,7 +137,6 @@ export const sendMonitorTypeList = (io: Clients, userID: UserID, monitorTypes: R
 export const sendInfo = Effect.fnUntraced(function* (
     server: InfoServer,
     settings: Settings,
-    versionChecker: ReturnType<typeof createVersionChecker>,
     socket: Emitter & { readonly userID: UserID }
 ) {
     const info: ServerInfo = {
@@ -144,8 +144,8 @@ export const sendInfo = Effect.fnUntraced(function* (
         serverTimezone: yield* legacyRequest<string>(() => server.getTimezone()),
         serverTimezoneOffset: yield* legacyRequest(() => server.getTimezoneOffset()),
         isServerTimezoneFromEnvironment: server.isTimezoneFromEnvironment(),
-        version: versionChecker.version,
-        latestVersion: versionChecker.latestVersion,
+        version,
+        latestVersion: yield* VersionChecker.use(({ latestVersion }) => latestVersion),
         isContainer: server.config.isContainer,
         dbType: "sqlite",
         runtime: getRuntimeInfo(),

@@ -1,5 +1,7 @@
 import { noCertificates } from "@/../test/certificates";
+import { snmpType, webSocketType } from "@/../test/socket-checks";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { asClass } from "@/../test/prepared-checks";
 import net from "node:net";
 import { parse } from "@tediousjs/connection-string";
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
@@ -20,17 +22,15 @@ import { kafkaProducerAsync } from "@/server/kafka";
 import { checkHttpMonitor } from "@/server/monitor-http";
 import { GlobalpingMonitorType } from "@/server/monitor-types/globalping";
 import { GrpcKeywordMonitorType } from "@/server/monitor-types/grpc";
-import { MongodbMonitorType } from "@/server/monitor-types/mongodb";
+import { mongodbCheck } from "@/server/monitor-types/mongodb";
 import { MqttMonitorType } from "@/server/monitor-types/mqtt";
 import { MssqlMonitorType } from "@/server/monitor-types/mssql";
 import { MysqlMonitorType } from "@/server/monitor-types/mysql";
 import { OracleDbMonitorType } from "@/server/monitor-types/oracledb";
-import { PostgresMonitorType } from "@/server/monitor-types/postgres";
+import { postgresCheck } from "@/server/monitor-types/postgres";
 import { RabbitMqMonitorType } from "@/server/monitor-types/rabbitmq";
 import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
-import { RedisMonitorType } from "@/server/monitor-types/redis";
-import { SNMPMonitorType } from "@/server/monitor-types/snmp";
-import { WebSocketMonitorType } from "@/server/monitor-types/websocket-upgrade";
+import { redisCheck } from "@/server/monitor-types/redis";
 import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
 
 const SECRET = "fixtureSecret7";
@@ -161,10 +161,10 @@ const defaults = {
 };
 
 const databases: Array<[Checked, string, () => number, string]> = [
-    [new RedisMonitorType(), "redis", () => ports.redis, "failed"],
-    [new PostgresMonitorType(), "postgres", () => ports.postgres, "28P01"],
+    [asClass(redisCheck), "redis", () => ports.redis, "failed"],
+    [asClass(postgresCheck), "postgres", () => ports.postgres, "28P01"],
     [new MysqlMonitorType(), "mysql", () => ports.mysql, "ER_ACCESS_DENIED_ERROR"],
-    [new MongodbMonitorType(), "mongodb", () => 1, "ECONNREFUSED"],
+    [asClass(mongodbCheck), "mongodb", () => 1, "ECONNREFUSED"],
     [new MssqlMonitorType(), "mssql", () => 1, "config.server"],
     [new OracleDbMonitorType(), "oracle", () => 1, "NJS-"],
 ];
@@ -221,7 +221,7 @@ test.each(databases)("an address that the driver misreads is not repeated %#", a
 
 test.each([
     [new MysqlMonitorType(), "mysql://localhost:1?a@127.0.0.1:1/x", 'has an "@" after a "?"'],
-    [new MongodbMonitorType(), "mongodb://localhost:x=y", "mongodb://host:port/database, with user:password@"],
+    [asClass(mongodbCheck), "mongodb://localhost:x=y", "mongodb://host:port/database, with user:password@"],
     [new OracleDbMonitorType(), "localhost/x#y", "host:port/service, without a user name and password (NJS-515)"],
 ])("an address that cannot be read is explained %#", async (type, databaseConnectionString, text) => {
     const settings = { ...defaults, databaseConnectionString };
@@ -270,11 +270,11 @@ const split = ["#", "/", "?"].flatMap((sign) => [
 ]);
 
 test.each([
-    [new RedisMonitorType(), "redis"],
-    [new PostgresMonitorType(), "postgres"],
+    [asClass(redisCheck), "redis"],
+    [asClass(postgresCheck), "postgres"],
     [new MysqlMonitorType(), "mysql"],
-    [new MongodbMonitorType(), "mongodb"],
-    [new MongodbMonitorType(), "mongodb+srv"],
+    [asClass(mongodbCheck), "mongodb"],
+    [asClass(mongodbCheck), "mongodb+srv"],
 ])("a part of the password that the driver takes for the host is not shown %#", async (type, scheme) => {
     const outcomes = split.map(async (address) => {
         const settings = { ...defaults, timeout: 1, databaseConnectionString: scheme + address };
@@ -290,14 +290,14 @@ test.each([
 });
 
 test.each<[Checked, () => string, string]>([
-    [new PostgresMonitorType(), () => `postgres://me:p@127.0.0.1:${ports.postgres}/a@b`, "28P01"],
-    [new PostgresMonitorType(), () => `postgres://127.0.0.1:${ports.postgres}/x?user=me@b&password=p`, "28P01"],
-    [new PostgresMonitorType(), () => `postgres://me:p@127.0.0.1:${ports.postgres}/x?note=a@b`, "28P01"],
-    [new PostgresMonitorType(), () => `postgres://me:p@/x?host=/nonexistent/a@b`, "ENOENT"],
-    [new RedisMonitorType(), () => `redis://me:p@127.0.0.1:${ports.redis}?note=a@b`, "WRONGPASS"],
-    [new RedisMonitorType(), () => `redis://me:p@127.0.0.1:${ports.redis}/0#a@b`, "WRONGPASS"],
+    [asClass(postgresCheck), () => `postgres://me:p@127.0.0.1:${ports.postgres}/a@b`, "28P01"],
+    [asClass(postgresCheck), () => `postgres://127.0.0.1:${ports.postgres}/x?user=me@b&password=p`, "28P01"],
+    [asClass(postgresCheck), () => `postgres://me:p@127.0.0.1:${ports.postgres}/x?note=a@b`, "28P01"],
+    [asClass(postgresCheck), () => `postgres://me:p@/x?host=/nonexistent/a@b`, "ENOENT"],
+    [asClass(redisCheck), () => `redis://me:p@127.0.0.1:${ports.redis}?note=a@b`, "WRONGPASS"],
+    [asClass(redisCheck), () => `redis://me:p@127.0.0.1:${ports.redis}/0#a@b`, "WRONGPASS"],
     [new MysqlMonitorType(), () => `mysql://me:p@127.0.0.1:${ports.mysql}/a@b`, "ER_ACCESS_DENIED_ERROR"],
-    [new MongodbMonitorType(), () => "mongodb://me:p@127.0.0.1:1,127.0.0.1:2/a@b", "ECONNREFUSED"],
+    [asClass(mongodbCheck), () => "mongodb://me:p@127.0.0.1:1,127.0.0.1:2/a@b", "ECONNREFUSED"],
 ])("an address with an @ that the driver can read is still used %#", async (type, address, answer) => {
     const settings = { ...defaults, databaseConnectionString: address() };
     const { failure } = await outcomeOf(() => type.check(settings, {}, {}), settings);
@@ -324,10 +324,10 @@ const globalping = new GlobalpingMonitorType({}, { get: () => Promise.resolve(nu
 const addresses: Array<[Checked, () => Settings & Record<string, string | number>, string]> = [
     [new MqttMonitorType(), () => ({ hostname: `mqtt://me:${SECRET}@h h`, port: 1, mqttPassword: SECRET }), ""],
     [new MqttMonitorType(), () => ({ hostname: "127.0.0.1", port: 1, mqttPassword: SECRET }), "ECONNREFUSED"],
-    [new WebSocketMonitorType(), () => ({ url: `ws://me:${SECRET}@:x/` }), "Invalid WebSocket URL"],
-    [new WebSocketMonitorType(), () => ({ url: `h/${SECRET}` }), "Invalid WebSocket URL"],
-    [new WebSocketMonitorType(), () => ({ url: `ws://127.0.0.1:1/?token=${SECRET}` }), "ECONNREFUSED"],
-    [new WebSocketMonitorType(), () => ({ url: `ws://127.0.0.1:${ports.http}/?token=${SECRET}` }), "401"],
+    [webSocketType(), () => ({ url: `ws://me:${SECRET}@:x/` }), "Invalid WebSocket URL"],
+    [webSocketType(), () => ({ url: `h/${SECRET}` }), "Invalid WebSocket URL"],
+    [webSocketType(), () => ({ url: `ws://127.0.0.1:1/?token=${SECRET}` }), "ECONNREFUSED"],
+    [webSocketType(), () => ({ url: `ws://127.0.0.1:${ports.http}/?token=${SECRET}` }), "401"],
     [new RabbitMqMonitorType(), () => ({ rabbitmqNodes: `["me:${SECRET}@h h"]`, rabbitmqPassword: SECRET }), "Node 1"],
     [
         new RabbitMqMonitorType(),
@@ -343,11 +343,7 @@ const addresses: Array<[Checked, () => Settings & Record<string, string | number
     [new GrpcKeywordMonitorType(), () => ({ ...grpc, grpcUrl: "127.0.0.1:1", grpcBody: `{${SECRET}` }), "JSON"],
     [globalping, () => ({ subtype: "http", url: `me:${SECRET}@h h`, location: "x" }), ""],
     [globalping, () => ({ subtype: "http", url: "http://x.test", headers: `{${SECRET}`, location: "x" }), "JSON"],
-    [
-        new SNMPMonitorType(),
-        () => ({ hostname: "h h", radiusPassword: SECRET, snmpVersion: "2c", snmpOid: "1.3.6" }),
-        "ENOTFOUND",
-    ],
+    [snmpType(), () => ({ hostname: "h h", radiusPassword: SECRET, snmpVersion: "2c", snmpOid: "1.3.6" }), "ENOTFOUND"],
 ];
 
 test.each(addresses)("address %#", async (type, configure, reason) => {
@@ -710,6 +706,25 @@ describe("the sensitive settings of a monitor", () => {
     };
     test.each(Object.entries(SENSITIVE_SETTINGS))("%s is read as %s", (name, reading) => {
         expect(secretsOfMonitor({ [name]: values[reading] }).isIn(`a ${SECRET} b`)).toBe(reading !== "public");
+    });
+
+    test("a setting is read by the name of its column too", () => {
+        const columns = {
+            radius_password: values.password,
+            database_connection_string: values.address,
+            grpc_body: values.named,
+            grpc_url: values.address,
+            rabbitmq_nodes: JSON.stringify([values.address]),
+        };
+        for (const [column, value] of Object.entries(columns)) {
+            expect(secretsOfMonitor({ [column]: value }).isIn(`a ${SECRET} b`)).toBe(true);
+        }
+    });
+
+    test("the token that a type keeps in its memory is hidden in an error", () => {
+        const memory = { oauthAccessToken: { access_token: SECRET } };
+        const error = new Error(`the server repeats ${SECRET}`);
+        expect(describeConnectionError(error, secretsOfMonitor({}, memory))).not.toContain(SECRET);
     });
 
     test.each([

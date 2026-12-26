@@ -90,5 +90,3 @@ export function makeSnapshotRoutes(context: SnapshotContext) {
     return (request: Request) =>
         request.method === "GET" ? (routes.get(new URL(request.url).pathname)?.() ?? null) : null;
 }
-
-export type SnapshotRoutes = ReturnType<typeof makeSnapshotRoutes>;

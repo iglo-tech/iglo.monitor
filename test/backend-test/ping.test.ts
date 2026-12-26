@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import * as Effect from "effect/Effect";
+import * as command from "@/server/command";
 import { pingAsync } from "@/server/ping";
-import * as processHelper from "@/server/process-helper";
 
 describe("Server Utilities: pingAsync", () => {
     test.each([
@@ -8,14 +9,13 @@ describe("Server Utilities: pingAsync", () => {
         ["[::1]", true, "::1"],
         ["iglo-monitor-unresolvable.invalid", false, "iglo-monitor-unresolvable.invalid"],
     ] as const)("passes %s to ping in platform command-line form", async (input, ipv6, destination) => {
-        const runCommand = spyOn(processHelper, "runCommand").mockResolvedValue({
-            code: 0,
-            signal: null,
-            stdout: "time=1 ms",
-            stderr: "",
-        });
+        const runCommand = spyOn(command, "runCommand").mockReturnValue(
+            Effect.succeed({ code: 0, stdout: "time=1 ms", stderr: "" })
+        );
         try {
-            await expect(pingAsync(input, ipv6, 1, "", true, 56, 1, 1)).resolves.toBe(1);
+            await expect(
+                Effect.runPromise(pingAsync(input, ipv6, { count: 1, deadline: 1, timeout: 1 }))
+            ).resolves.toBe(1);
             expect(runCommand).toHaveBeenCalledTimes(1);
             expect(runCommand.mock.calls[0]?.[0]).toBe("ping");
             expect<string | undefined>(runCommand.mock.calls[0]?.[1]?.at(-1)).toBe(destination);
@@ -31,14 +31,12 @@ describe("Server Utilities: pingAsync", () => {
         ["ping: Network is unreachable", "ping: Network is unreachable"],
         ["", "time=1 ms"],
     ])("rejects a failed ping with stderr %j", async (stderr, message) => {
-        const runCommand = spyOn(processHelper, "runCommand").mockResolvedValue({
-            code: 2,
-            signal: null,
-            stdout: "time=1 ms",
-            stderr,
-        });
+        const runCommand = spyOn(command, "runCommand").mockReturnValue(
+            Effect.succeed({ code: 2, stdout: "time=1 ms", stderr })
+        );
         try {
-            await expect(pingAsync("[::1]", true, 1, "", true, 56, 1, 1)).rejects.toThrow(message);
+            const failed = Effect.runPromise(pingAsync("[::1]", true, { count: 1, deadline: 1, timeout: 1 }));
+            await expect(failed).rejects.toThrow(message);
         } finally {
             runCommand.mockRestore();
         }

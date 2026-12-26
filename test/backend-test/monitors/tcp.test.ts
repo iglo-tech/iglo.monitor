@@ -2,7 +2,7 @@
 
 import { noCertificates } from "@/../test/certificates";
 import { describe, test, expect } from "bun:test";
-import { TCPMonitorType } from "@/server/monitor-types/tcp";
+import { portType } from "@/../test/socket-checks";
 import { UP, PENDING } from "@/constants";
 import net from "net";
 import { parseTlsAlertNumber, getTlsAlertName } from "@/server/monitor-types/tcp";
@@ -65,7 +65,7 @@ describe("TCP Monitor", () => {
         const port = server.address().port;
 
         try {
-            const tcpMonitor = new TCPMonitorType();
+            const tcpMonitor = portType();
 
             const monitor = {
                 hostname: "127.0.0.1",
@@ -87,7 +87,7 @@ describe("TCP Monitor", () => {
     });
 
     test("check() rejects with connection failed when TCP server is not running", async () => {
-        const tcpMonitor = new TCPMonitorType();
+        const tcpMonitor = portType();
 
         const monitor = {
             hostname: "127.0.0.1",
@@ -107,7 +107,7 @@ describe("TCP Monitor", () => {
 
     // Opt-in until Chat 4 replaces these public endpoints with local TLS fixtures.
     publicNetworkTest("check() rejects when TLS certificate is expired or invalid", async () => {
-        const tcpMonitor = new TCPMonitorType();
+        const tcpMonitor = portType();
 
         const monitor = {
             hostname: "expired.badssl.com",
@@ -128,7 +128,7 @@ describe("TCP Monitor", () => {
     });
 
     publicNetworkTest("check() sets status to UP when TLS certificate is valid (SSL)", async () => {
-        const tcpMonitor = new TCPMonitorType();
+        const tcpMonitor = portType();
 
         const monitor = {
             hostname: "smtp.gmail.com",
@@ -149,7 +149,7 @@ describe("TCP Monitor", () => {
     });
 
     publicNetworkTest("check() sets status to UP when TLS certificate is valid (STARTTLS)", async () => {
-        const tcpMonitor = new TCPMonitorType();
+        const tcpMonitor = portType();
 
         const monitor = {
             hostname: "smtp.gmail.com",
@@ -170,7 +170,7 @@ describe("TCP Monitor", () => {
     });
 
     publicNetworkTest("check() rejects when TLS certificate hostname does not match (STARTTLS)", async () => {
-        const tcpMonitor = new TCPMonitorType();
+        const tcpMonitor = portType();
 
         const monitor = {
             hostname: "wr-in-f108.1e100.net",
@@ -189,7 +189,7 @@ describe("TCP Monitor", () => {
         await expect(tcpMonitor.check(monitor, heartbeat, { certificates: noCertificates })).rejects.toThrow(regex);
     });
     publicNetworkTest("check() sets status to UP for XMPP server with valid certificate (STARTTLS)", async () => {
-        const tcpMonitor = new TCPMonitorType();
+        const tcpMonitor = portType();
 
         const monitor = {
             hostname: "xmpp.earth",
@@ -211,7 +211,7 @@ describe("TCP Monitor", () => {
 
     // TLS Alert checking tests
     publicNetworkTest("check() rejects when expecting TLS alert but connection succeeds", async () => {
-        const tcpMonitor = new TCPMonitorType();
+        const tcpMonitor = portType();
 
         const monitor = {
             hostname: "google.com",

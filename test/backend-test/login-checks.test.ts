@@ -53,7 +53,7 @@ async function sendWrongCodes(count: number) {
 test("the codes of a login have the limit of the account", async () => {
     await login();
     const code = await enableTwoFactor();
-    cleanups.push(spyOn(passwordHash, "verify").mockResolvedValue(true));
+    cleanups.push(spyOn(passwordHash, "verify").mockReturnValue(Effect.succeed(true)));
     await sendWrongCodes(30);
     expect(await login("wrong")).toEqual(tooMany);
     expect(await login(code)).toEqual(tooMany);
@@ -62,14 +62,14 @@ test("the codes of a login have the limit of the account", async () => {
 test("a correct code ends the penalty of the account", async () => {
     await login();
     const code = await enableTwoFactor();
-    cleanups.push(spyOn(passwordHash, "verify").mockResolvedValue(true));
+    cleanups.push(spyOn(passwordHash, "verify").mockReturnValue(Effect.succeed(true)));
     await sendWrongCodes(25);
     expect(await login(code)).toMatchObject({ ok: true });
     await sendWrongCodes(25);
 });
 
 test("spaces and capital letters do not make another name for the limit", async () => {
-    cleanups.push(spyOn(passwordHash, "verify").mockResolvedValue(false));
+    cleanups.push(spyOn(passwordHash, "verify").mockReturnValue(Effect.succeed(false)));
     const names = ["admin", " admin", "ADMIN ", "\tAdmin"];
     const answers: Array<{ msg?: unknown }> = [];
     for (let sent = 0; sent < 21; sent++) {

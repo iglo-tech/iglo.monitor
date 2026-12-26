@@ -30,7 +30,7 @@ const changePassword = (by: Client, password = newPassword) =>
     by.request("changePassword", { currentPassword: admin.password, newPassword: password });
 const storedPassword = async () =>
     String(await handlers.store.getCell("SELECT password FROM user WHERE id = ?", [admin.id]));
-const accepts = async (password: string) => Boolean(await passwordHash.verify(password, await storedPassword()));
+const accepts = async (password: string) => Effect.runPromise(passwordHash.verify(password, await storedPassword()));
 const sessions = () => handlers.store.getCol("SELECT key FROM setting WHERE key LIKE 'session:%'");
 
 beforeEach(async () => {

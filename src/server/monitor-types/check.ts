@@ -4,6 +4,7 @@ import * as SchemaIssue from "effect/SchemaIssue";
 import type * as Scope from "effect/Scope";
 import { CheckError } from "@/server/connection-error";
 import type { CheckFindings } from "@/server/monitor-record";
+import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
 
 /** What a check had found when it failed. */
@@ -22,6 +23,11 @@ export class CheckFailed extends Schema.TaggedError<CheckFailed>()("CheckFailed"
     findings: Schema.optionalKey(Findings),
 }) {}
 
+/** What a check keeps for the next one of the same running monitor. */
+export interface TypeMemory {
+    oauthAccessToken?: { readonly token_type?: unknown; readonly access_token?: unknown; readonly expires_at?: number };
+}
+
 /** The check of a monitor type. */
 export interface MonitorCheck<Config> {
     /** The settings that the type reads. It takes every stored value that the check can work with. */
@@ -30,11 +36,14 @@ export interface MonitorCheck<Config> {
      * Asks the target once. It has a time limit of its own, and releases what it opens when its scope closes: after
      * the result, a failure, the limit or an interruption.
      */
-    readonly check: (config: Config) => Effect.Effect<CheckFindings, CheckFailed, Scope.Scope>;
+    readonly check: (config: Config, memory: TypeMemory) => Effect.Effect<CheckFindings, CheckFailed, Scope.Scope>;
 }
 
 /** A check that reads its settings from the monitor itself. */
-export type PreparedCheck = (monitor: unknown) => Effect.Effect<CheckFindings, CheckFailed>;
+export type PreparedCheck = (monitor: unknown, memory?: TypeMemory) => Effect.Effect<CheckFindings, CheckFailed>;
+
+/** The failure of a check with what was thrown, or with what says why the target is down. */
+export const checkFailed = (cause: unknown) => new CheckFailed({ message: errorMessage(cause), cause });
 
 const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1();
 
@@ -48,9 +57,9 @@ const unreadable = Effect.fnUntraced(function* (error: Schema.SchemaError) {
 
 export const prepareCheck = <Config>({ config, check }: MonitorCheck<Config>): PreparedCheck => {
     const decode = Schema.decodeUnknownEffect(config);
-    return (monitor) =>
+    return (monitor, memory = {}) =>
         decode(monitor, { errors: "all" }).pipe(
             Effect.catchTag("SchemaError", unreadable),
-            Effect.flatMap((settings) => Effect.scoped(check(settings)))
+            Effect.flatMap((settings) => Effect.scoped(check(settings, memory)))
         );
 };
