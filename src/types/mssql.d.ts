@@ -22,9 +22,10 @@ declare module "mssql" {
     export class ConnectionPool extends EventEmitter {
         readonly config: Config;
         constructor(connectionString: string);
-        connect(): Promise<this>;
+        connect(this: ConnectionPool): Promise<ConnectionPool>;
         request(): { query: (text: string) => Promise<{ readonly recordset?: ReadonlyArray<unknown> }> };
         close(): Promise<void>;
+        close(callback: () => void): void;
     }
 
     const mssql: { ConnectionPool: typeof ConnectionPool };

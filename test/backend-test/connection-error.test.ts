@@ -300,8 +300,8 @@ test.each<[Checked, () => string, string]>([
     [asClass(mongodbCheck), () => "mongodb://me:p@127.0.0.1:1,127.0.0.1:2/a@b", "ECONNREFUSED"],
 ])("an address with an @ that the driver can read is still used %#", async (type, address, answer) => {
     const settings = { ...defaults, databaseConnectionString: address() };
-    const { failure } = await outcomeOf(() => type.check(settings, {}, {}), settings);
-    expect(Bun.inspect(failure)).toContain(answer);
+    const { failure, reason } = await outcomeOf(() => type.check(settings, {}, {}), settings);
+    expect(Bun.inspect(failure) + reason).toContain(answer);
 });
 
 test.each([

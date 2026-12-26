@@ -225,21 +225,25 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
             expect(heartbeat.status).toBe(PENDING);
         });
 
-        // The driver only gives its connection after the login, so a stop during the login closes it afterwards.
+        // The driver only gives its connection after the login, so a stop during the login cuts it afterwards.
         test.each([
-            ["during the login", "SELECT 1 FROM DUAL", 0],
-            ["during a query", "BEGIN DBMS_SESSION.SLEEP(30); END;", 1500],
-        ])("a stop %s leaves no connection open", async (_name, databaseQuery, delay) => {
+            ["during the login", "SELECT 1 FROM DUAL", true],
+            ["during a query", "BEGIN DBMS_SESSION.SLEEP(30); END;", false],
+        ])("a stop %s leaves no connection open", async (_name, databaseQuery, isInLogin) => {
             const [address = "", service] = connectString.split("/");
             const [host = "", port] = address.split(":");
             let accepted = 0;
+            let isSilent = false;
+            let isAsked = false;
             const answers = Promise.withResolvers<void>();
-            const isInLogin = delay === 0;
             const proxy = await listen((socket) => {
                 accepted++;
                 const target = net.connect(Number(port), host);
                 socket.pipe(target);
-                void answers.promise.then(() => target.pipe(socket));
+                socket.on("data", (chunk) => {
+                    isAsked ||= chunk.includes(databaseQuery);
+                });
+                void answers.promise.then(() => target.on("data", (chunk) => isSilent || socket.write(chunk)));
                 socket.on("close", () => target.destroy());
                 target.on("error", () => socket.destroy());
             });
@@ -249,7 +253,13 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
                 timeout: 20,
             });
             // The driver also closes a connection that the garbage collector finds. The spy keeps it from being found.
-            using logins = spyOn(oracledb, "getConnection");
+            const { getConnection } = oracledb;
+            using logins = spyOn(oracledb, "getConnection").mockImplementation(async (options) => {
+                const connection = await getConnection(options);
+                // After a login that came too late, the server does not even answer a goodbye.
+                isSilent = isInLogin;
+                return connection;
+            });
             const stop = new AbortController();
             const stopped = Promise.allSettled([
                 asClass(oracledbCheck).check(monitor, createHeartbeat(), {}, stop.signal),
@@ -257,7 +267,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
             expect(await eventually(() => accepted > 0)).toBe(true);
             if (!isInLogin) {
                 answers.resolve();
-                await Bun.sleep(delay);
+                expect(await eventually(() => isAsked, 15_000)).toBe(true);
             }
             expect(sockets.size).toBe(1);
             stop.abort();
@@ -265,7 +275,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
             expect(await stopped).toMatchObject([{ status: "rejected" }]);
             // The login goes on, and gives a connection that nobody waits for.
             answers.resolve();
-            expect(await eventually(() => sockets.size === 0, isInLogin ? 10_000 : 1000)).toBe(true);
+            expect(await eventually(() => sockets.size === 0, 10_000)).toBe(true);
             expect(logins).toHaveBeenCalledTimes(1);
         });
     }

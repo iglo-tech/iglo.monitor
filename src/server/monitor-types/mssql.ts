@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import mssql from "mssql";
 import type { Config, ConnectionPool } from "mssql";
-import { CheckError } from "@/server/connection-error";
+import { CheckError, describeConnectionError, secretsOfConnections } from "@/server/connection-error";
 import type { MonitorCheck } from "@/server/monitor-types/check";
 import { attempt, errorCode, failed, withConnection, withRemaining } from "@/server/monitor-types/connection";
 import { checkQuery, querySettings } from "@/server/monitor-types/database-query";
@@ -121,35 +121,37 @@ function describeRefusal(connectionString: string, readConfig: () => Config) {
 }
 
 /**
- * The message to show for a failed check. It adds the option of the connection string that decides about encryption.
+ * The reason to show for an error that is about encryption. It names the option of the connection string that decides
+ * about it.
  */
-function describeError(error: unknown, reason: string, connectionString: string) {
+function explain(error: unknown, connectionString: string) {
     const message = errorMessage(error);
-    const sentence = reason.endsWith(".") ? reason : `${reason}.`;
+    const shown = describeConnectionError(error, secretsOfConnections(connectionString));
+    const end = shown.endsWith(".") ? "" : ".";
     // Only an error of the connection is about TLS. The message of a query can hold the same words.
     if (!tlsErrorCodes.has(errorCode(error) ?? "")) {
-        return reason;
+        return undefined;
     }
     if (message.includes("Server did not negotiate encryption")) {
-        return (
+        return new CheckError(
             "The server does not offer TLS, but the connection must be encrypted, which is the default. " +
-            "Only if the server really has no TLS, set Encrypt=false in the connection string."
+                "Only if the server really has no TLS, set Encrypt=false in the connection string."
         );
     }
     const { value } = findOption(parse(connectionString), "Encrypt");
     if (value.trim().toLowerCase() === "strict" && /certificate|TLS|SSL/i.test(message)) {
-        return (
-            `${sentence} The connection string sets Encrypt=strict, which needs a server that supports it, such as ` +
-            "SQL Server 2022, with a trusted certificate. Encrypt=true works with every server that has TLS."
-        );
+        const advice =
+            "The connection string sets Encrypt=strict, which needs a server that supports it, such as " +
+            "SQL Server 2022, with a trusted certificate. Encrypt=true works with every server that has TLS.";
+        return new CheckError(["", `${end} ${advice}`], [error]);
     }
     if (/certificate/i.test(message)) {
-        return (
-            `${sentence} The server's certificate is not trusted. Only if you accept a connection without ` +
-            "this check, set TrustServerCertificate=true in the connection string."
-        );
+        const advice =
+            "The server's certificate is not trusted. Only if you accept a connection without " +
+            "this check, set TrustServerCertificate=true in the connection string.";
+        return new CheckError(["", `${end} ${advice}`], [error]);
     }
-    return reason;
+    return undefined;
 }
 
 const MssqlSettings = Schema.Struct(querySettings);
@@ -191,6 +193,8 @@ const open = Effect.fnUntraced(function* (connectionString: string, timeoutMs: n
                 cut: () => {
                     stop.abort();
                     connections.forEach((connection) => connection.close());
+                    // Without this, the pool looks for idle connections for another half a minute.
+                    pool.close(() => {});
                 },
             };
         },
@@ -236,7 +240,7 @@ export const mssqlCheck: MonitorCheck<typeof MssqlSettings.Type> = {
                         )
                 );
             }),
-            explain: (error, reason) => describeError(error, reason, connectionString),
+            explain: (error) => explain(error, connectionString),
         });
     },
 };

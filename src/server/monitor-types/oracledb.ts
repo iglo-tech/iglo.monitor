@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import oracledb from "oracledb";
 import type { Connection } from "oracledb";
+import { CheckError } from "@/server/connection-error";
 import type { MonitorCheck } from "@/server/monitor-types/check";
 import { attempt, errorCode, failed, withConnection, withRemaining } from "@/server/monitor-types/connection";
 import { checkQuery, querySettings } from "@/server/monitor-types/database-query";
@@ -17,13 +18,16 @@ const IMMEDIATE = 0x40;
 const OracleSettings = Schema.Struct({
     ...querySettings,
     basic_auth_user: Schema.NullOr(Schema.String),
+    basic_auth_pass: Schema.NullOr(Schema.String),
 });
 
 interface Opened {
     connection?: Connection;
 }
 
-/** The driver only gives a connection once it is made, and cannot be stopped before. One that comes too late is closed. */
+const disconnect = (connection: Connection | undefined) => connection?._impl?.nscon?.disconnect(IMMEDIATE);
+
+/** The driver only gives a connection once it is made, and cannot be stopped before. One that comes too late is cut. */
 const connect = (settings: typeof OracleSettings.Type, opened: Opened) =>
     Effect.tryPromise({
         try: (signal) =>
@@ -36,7 +40,10 @@ const connect = (settings: typeof OracleSettings.Type, opened: Opened) =>
                 })
                 .then((connection) => {
                     opened.connection = connection;
-                    return signal.aborted ? connection.close().then(() => connection) : connection;
+                    if (signal.aborted) {
+                        disconnect(connection);
+                    }
+                    return connection;
                 }),
         catch: failed,
     });
@@ -70,7 +77,7 @@ export const oracledbCheck: MonitorCheck<typeof OracleSettings.Type> = {
                         open: Effect.sync((): Opened => ({})),
                         close: ({ connection }) =>
                             connection === undefined ? Effect.void : attempt(() => connection.close()),
-                        cut: ({ connection }) => connection?._impl?.nscon?.disconnect(IMMEDIATE),
+                        cut: ({ connection }) => disconnect(connection),
                     },
                     timeoutMs,
                     (opened) =>
@@ -81,7 +88,9 @@ export const oracledbCheck: MonitorCheck<typeof OracleSettings.Type> = {
             }),
             explain: (error) =>
                 errorCode(error) === INVALID_ADDRESS
-                    ? `The connection string must have the form host:port/service, without a user name and password (${INVALID_ADDRESS})`
+                    ? new CheckError(
+                          `The connection string must have the form host:port/service, without a user name and password (${INVALID_ADDRESS})`
+                      )
                     : undefined,
         }),
 };

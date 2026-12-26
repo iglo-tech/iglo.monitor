@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import mssql from "mssql";
 import { UP } from "@/constants";
 import { describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { asClass } from "@/../test/prepared-checks";
+import { eventually } from "@/../test/integration-test/contracts/monitor-checks";
 import { mssqlCheck } from "@/server/monitor-types/mssql";
 import {
     packetType,
@@ -22,12 +24,12 @@ async function check(connectionString: string, values: { databaseQuery?: string;
     return heartbeat;
 }
 
-/** The message of the error that a check ends with. */
-async function failure(...args: Parameters<typeof check>) {
+/** The error that a check ends with, as it is shown. */
+async function failure(...[databaseConnectionString, values]: Parameters<typeof check>) {
     try {
-        await check(...args);
+        await check(databaseConnectionString, values);
     } catch (error) {
-        return String(error);
+        return `Error: ${describeConnectionError(error, secretsOfMonitor({ databaseConnectionString }))}`;
     }
     throw new Error("The check did not fail");
 }
@@ -36,6 +38,30 @@ const login = (address: string, options = "Encrypt=false") =>
     `Server=${address};Database=shop;User Id=user;Password=s3cret;${options}`;
 
 describe("MssqlMonitorType with a fake server", () => {
+    // With a minimum size, the timer of an open pool never ends.
+    test.each(["Encrypt=false", "Encrypt=false;Min Pool Size=1"])(
+        "a stop during the query closes the pool of the driver with %s",
+        async (options) => {
+            const { address, received, openConnections } = startServer({ silence: "query" });
+            using connects = spyOn(mssql.ConnectionPool.prototype, "connect");
+            const stop = new AbortController();
+            const monitor = {
+                databaseConnectionString: login(address, options),
+                databaseQuery: "SELECT 2",
+                conditions: "[]",
+            };
+            const stopped = Promise.allSettled([asClass(mssqlCheck).check(monitor, {}, {}, stop.signal)]);
+            expect(await eventually(() => received.some(({ body }) => body.includes(ucs2("SELECT 2"))))).toBe(true);
+            const [pool] = connects.mock.contexts;
+            const isClosed = () => Bun.deepMatch({ pool: null }, pool);
+            expect(isClosed()).toBe(false);
+            stop.abort();
+            expect(await stopped).toMatchObject([{ status: "rejected" }]);
+            expect(await eventually(isClosed)).toBe(true);
+            expect(await eventually(() => openConnections() === 0)).toBe(true);
+        }
+    );
+
     test("logs in with the user and database of the connection string, and counts the rows", async () => {
         const { address, received } = startServer({ answer: result(["name"], ["a"], ["b"]) });
         expect(await check(login(address), { databaseQuery: "SELECT name FROM users" })).toMatchObject({

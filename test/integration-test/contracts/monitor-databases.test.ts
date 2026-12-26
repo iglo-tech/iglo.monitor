@@ -238,6 +238,7 @@ test("mysql, sqlserver: send the query of the monitor, or one of their own", asy
         const mssql = startMssql();
         expect((await check({ ...mysqlAt(mysql.address), databaseQuery })).status).toBe(UP);
         expect((await check({ ...mssqlAt(mssql.address), databaseQuery })).status).toBe(UP);
+        expect(await eventually(() => mysql.received.length > 2)).toBe(true);
         const [, query, goodbye] = mysql.received;
         expect(query?.toString()).toEndWith(sent);
         expect(goodbye).toEqual(Buffer.from([1]));
@@ -256,6 +257,13 @@ test("mysql, sqlserver: silent after the login is down at the timeout, and the c
         }
     }
     expect(await eventually(() => mysql.openConnections() + mssql.openConnections() === 0)).toBe(true);
+});
+
+test("mysql: a check that ends at the timeout does not wait for a goodbye", async () => {
+    const { address } = startMysql(() => [ok], { result: [] });
+    const { status, ping } = await checkBeat(client, { ...mysqlAt(address), timeout: 2 });
+    expect(status).toBe(DOWN);
+    expect(ping).toBeWithin(1900, 2900);
 });
 
 test("sqlserver: a server that freezes after the login is down one second after the timeout at the latest", async () => {
@@ -384,6 +392,13 @@ describe.each(tables)("%s with conditions", (_type, answering) => {
         expect(result.msg).toMatchSnapshot();
     });
 
+    test("entries of an unknown type are ignored, and with no others there are no conditions", async () => {
+        const unknown = { type: "future" };
+        const values = answering(["value"], ["shop-42"]);
+        expect(await check({ ...values, conditions: [unknown] })).toEqual({ status: UP, msg: "Rows: 1" });
+        expect(await check({ ...values, conditions: [unknown, expression("equals", "shop")] })).toEqual(notMet);
+    });
+
     test.each<[string, Array<string>, Array<Array<string>>]>([
         ["no row", ["value"], []],
         ["two rows", ["value"], [["1"], ["2"]]],
@@ -460,6 +475,27 @@ const repeating: Array<[string, (secret: string, opened: DisposableStack) => num
     ["redis", (secret, opened) => opened.use(redisStandIn("", `ERR No access with ${secret}`)).port],
     ["oracledb", refusedPort],
 ];
+
+test.each(repeating)("%s: a secret that is left from another type is not shown", async (type, start) => {
+    using opened = new DisposableStack();
+    const secrets = ["left-bearer-1", "left-push-2", "left-mqtt-3", "left-oauth-4", "left-header-5", "left-radius-6"];
+    const [bearer_token, pushToken, mqttPassword, oauth_client_secret, header, radiusSecret] = secrets;
+    const leftovers = {
+        bearer_token,
+        pushToken,
+        mqttPassword,
+        oauth_client_secret,
+        radiusSecret,
+        headers: JSON.stringify({ Authorization: header }),
+    };
+    for (const secret of secrets) {
+        const port = await start(secret, opened);
+        const settings = new Map(databases).get(type)?.(port, password);
+        const result = await checkOnce(client, { type, ...settings, ...leftovers, timeout: 5 });
+        expect(result.status).toBe(DOWN);
+        expectNoSecret(server, result, secrets);
+    }
+});
 
 test.each(repeating)("%s: a password with special characters is not shown", async (type, start) => {
     using opened = new DisposableStack();

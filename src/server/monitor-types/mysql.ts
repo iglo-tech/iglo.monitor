@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { Socket } from "node:net";
 import mysql from "mysql2";
-import type { Connection } from "mysql2";
+import type { Connection, Query } from "mysql2";
 import { CheckError } from "@/server/connection-error";
 import type { CheckFailed, MonitorCheck } from "@/server/monitor-types/check";
 import { errorCode, failed, withConnection } from "@/server/monitor-types/connection";
@@ -90,7 +90,11 @@ const withoutUnknownOptions = Effect.fnUntraced(function* (text: string) {
     return address.href;
 });
 
-const MysqlSettings = Schema.Struct(querySettings);
+const MysqlSettings = Schema.Struct({
+    ...querySettings,
+    // It has the column of another type for backwards compatibility.
+    radius_password: Schema.NullOr(Schema.String),
+});
 
 const open = Effect.fnUntraced(function* (address: string, password: string | null, timeoutMs: number) {
     const refusal = describeRefusal(address);
@@ -113,11 +117,22 @@ const open = Effect.fnUntraced(function* (address: string, password: string | nu
     });
 });
 
-const query = (connection: Connection, sql: string, timeoutMs: number) =>
-    Effect.callback<Answer, CheckFailed>((resume) => {
+/** Not a part of the public types. The driver replaces it when it starts TLS. */
+const streamOf = ({ stream }: Connection & { readonly stream?: Socket }) => stream;
+
+/** Not a part of the public types. The driver leaves the timer running when the connection ends during the query. */
+const timerOf = ({ queryTimeout }: Query & { readonly queryTimeout?: NodeJS.Timeout | null }) => queryTimeout;
+
+const query = (connection: Connection, sql: string, timeoutMs: number) => {
+    let command: Query | undefined;
+    return Effect.callback<Answer, CheckFailed>((resume) => {
         connection.on("error", (error) => resume(Effect.fail(failed(error))));
-        connection.query({ sql, timeout: timeoutMs }, (error, result) => {
+        command = connection.query({ sql, timeout: timeoutMs }, (error, result) => {
             if (error) {
+                if (errorCode(error) === "PROTOCOL_SEQUENCE_TIMEOUT") {
+                    // The driver would only say goodbye after the answer to the query.
+                    streamOf(connection)?.destroy();
+                }
                 resume(Effect.fail(failed(error)));
             } else if (Array.isArray(result)) {
                 resume(Effect.succeed({ rows: result, summary: `Rows: ${result.length}` }));
@@ -126,14 +141,16 @@ const query = (connection: Connection, sql: string, timeoutMs: number) =>
                 resume(Effect.succeed({ rows: undefined, summary }));
             }
         });
-    });
-
-/** Not a part of the public types. The driver replaces it when it starts TLS. */
-const streamOf = ({ stream }: Connection & { readonly stream?: Socket }) => stream;
+    }).pipe(Effect.ensuring(Effect.sync(() => clearTimeout((command && timerOf(command)) ?? undefined))));
+};
 
 /** Sends the goodbye, and does not wait for the server to close its side. */
 const close = (connection: Connection) =>
     Effect.callback<void>((resume) => {
+        if (streamOf(connection)?.destroyed) {
+            resume(Effect.void);
+            return;
+        }
         // The driver calls back just before it writes.
         connection.end(() => process.nextTick(() => streamOf(connection)?.end(() => resume(Effect.void))));
     });
@@ -141,20 +158,20 @@ const close = (connection: Connection) =>
 /** The text for an error of the driver that would mislead, or that repeats no value of the connection string. */
 function explain(error: unknown) {
     if (errorCode(error) === "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED") {
-        return fullLoginNeedsTls;
+        return new CheckError(fullLoginNeedsTls);
     }
     const message = error instanceof TypeError ? error.message : "";
     if (refusedOption.test(message)) {
-        return message;
+        return new CheckError(message);
     }
     if (message.startsWith("Unknown SSL profile")) {
-        return (
+        return new CheckError(
             'The "ssl" option of the connection string names an unknown profile. ' +
-            "TLS settings must be JSON with double quotes."
+                "TLS settings must be JSON with double quotes."
         );
     }
     return message.startsWith("Unknown charset")
-        ? 'The "charset" option of the connection string names an unknown character set.'
+        ? new CheckError('The "charset" option of the connection string names an unknown character set.')
         : undefined;
 }
 
@@ -168,7 +185,6 @@ export const mysqlCheck: MonitorCheck<typeof MysqlSettings.Type> = {
                 withConnection(
                     {
                         name: "MySQL",
-                        // The password has the column of another type for backwards compatibility.
                         open: open(settings.database_connection_string ?? "", settings.radius_password, timeoutMs),
                         close,
                         cut: (connection) => streamOf(connection)?.destroy(),

@@ -3,10 +3,11 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import { UP } from "@/constants";
-import { CheckError, checkError, describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
+import { CheckError, checkError } from "@/server/connection-error";
 import { evaluateConditions } from "@/server/monitor-conditions/evaluator";
 import { ConditionExpressionGroup } from "@/server/monitor-conditions/expression";
 import type { CheckFindings } from "@/server/monitor-record";
+import type { PrivateText } from "@/server/private-text";
 import { CheckFailed } from "@/server/monitor-types/check";
 import { failed } from "@/server/monitor-types/connection";
 
@@ -16,9 +17,6 @@ export const querySettings = {
     database_query: Schema.NullOr(Schema.String),
     conditions: Schema.NullOr(Schema.String),
     timeout: Schema.Number,
-    // Each type uses one of them at most. The other can be left from an earlier type, and errors must not show it either.
-    basic_auth_pass: Schema.NullOr(Schema.String),
-    radius_password: Schema.NullOr(Schema.String),
 };
 
 export interface Answer {
@@ -31,15 +29,27 @@ interface Settings {
     readonly database_connection_string: string | null;
     readonly database_query: string | null;
     readonly conditions: string | null;
-    readonly basic_auth_pass: string | null;
-    readonly radius_password: string | null;
 }
 
 interface Question {
     readonly defaultQuery: string;
     readonly ask: (query: string) => Effect.Effect<Answer, CheckFailed, Scope.Scope>;
-    /** The text for an error that the driver does not explain well. */
-    readonly explain?: (error: unknown, reason: string) => string | undefined;
+    /** The reason for an error that the driver does not explain well. */
+    readonly explain?: (error: unknown) => CheckError | undefined;
+}
+
+/**
+ * The error of a driver stays whole in it, so that it is compared with all settings of the monitor before it is shown.
+ * These types do not name the host if they hide the text.
+ */
+class QueryFailed extends CheckError {
+    constructor(reason: unknown) {
+        super(["Database connection/query failed: ", ""], [reason]);
+    }
+
+    override describe(secrets: PrivateText) {
+        return super.describe(secrets);
+    }
 }
 
 /** The only value of a result. */
@@ -71,7 +81,7 @@ export const checkQuery = Effect.fnUntraced(function* (
     const elapsed = Effect.map(Clock.currentTimeMillis, (now) => now - start);
     const judge = Effect.fnUntraced(function* () {
         const { rows, summary } = yield* ask(query);
-        if (group === null) {
+        if (group === null || group.children.length === 0) {
             return { isMet: true, value: undefined, msg: summary };
         }
         const value = yield* singleValue(rows);
@@ -84,13 +94,7 @@ export const checkQuery = Effect.fnUntraced(function* (
     const { isMet, value, msg } = yield* judge().pipe(
         Effect.catchTag("CheckFailed", ({ cause }) =>
             Effect.flatMap(elapsed, (ping) => {
-                const secrets = secretsOfMonitor({
-                    databaseConnectionString: settings.database_connection_string,
-                    basic_auth_pass: settings.basic_auth_pass,
-                    radiusPassword: settings.radius_password,
-                });
-                const reason = describeConnectionError(cause, secrets);
-                const error = new CheckError(`Database connection/query failed: ${explain?.(cause, reason) ?? reason}`);
+                const error = new QueryFailed(explain?.(cause) ?? cause);
                 return Effect.fail(new CheckFailed({ message: error.message, cause: error, findings: { ping } }));
             })
         )

@@ -1,7 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import timers from "node:timers";
 import { constants, generateKeyPairSync, privateDecrypt } from "node:crypto";
 import { UP } from "@/constants";
+import { describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { asClass } from "@/../test/prepared-checks";
+import { eventually } from "@/../test/integration-test/contracts/monitor-checks";
 import { mysqlCheck } from "@/server/monitor-types/mysql";
 import {
     ok,
@@ -25,12 +28,12 @@ async function check(
     return heartbeat;
 }
 
-/** The message of the error that a check ends with. */
-async function failure(...args: Parameters<typeof check>) {
+/** The error that a check ends with, as it is shown. */
+async function failure(...[databaseConnectionString, values]: Parameters<typeof check>) {
     try {
-        await check(...args);
+        await check(databaseConnectionString, values);
     } catch (error_) {
-        return String(error_);
+        return `Error: ${describeConnectionError(error_, secretsOfMonitor({ databaseConnectionString, ...values }))}`;
     }
     throw new Error("The check did not fail");
 }
@@ -45,6 +48,22 @@ const values = (value: string) => ({
 });
 
 describe("MysqlMonitorType with a fake server", () => {
+    test("a stop during the query ends the timer of the driver", async () => {
+        const { address, received } = startServer(accept, { result: [] });
+        using started = spyOn(timers, "setTimeout");
+        using ended = spyOn(globalThis, "clearTimeout");
+        const stop = new AbortController();
+        const monitor = { databaseConnectionString: `mysql://user@${address}/shop`, conditions: "[]", timeout: 1 };
+        const stopped = Promise.allSettled([asClass(mysqlCheck).check(monitor, {}, {}, stop.signal)]);
+        expect(await eventually(() => received.length > 1)).toBe(true);
+        stop.abort();
+        expect(await stopped).toMatchObject([{ status: "rejected" }]);
+        // The first timer is for the connection, and the second one for the query.
+        const [, timer] = started.mock.results.map(({ value }) => value);
+        expect(timer).toBeDefined();
+        expect(ended.mock.calls.some(([ending]) => ending === timer)).toBe(true);
+    });
+
     test("logs in with the user and database of the connection string, and counts the rows", async () => {
         const { address, received } = startServer(accept, { result: rows("a", "b") });
         expect(await check(`mysql://us%40er:secret@${address}/shop?charset=utf8mb4`)).toMatchObject({
