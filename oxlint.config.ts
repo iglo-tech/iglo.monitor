@@ -61,6 +61,11 @@ export default defineConfig({
         },
         // Command-line tools and tests report through the console.
         { files: ["scripts/**", "test/**"], rules: { "no-console": "off" } },
+        // The page has no logger: what fails there shows only in the console of the browser.
+        {
+            files: ["src/{composables,stores,util}/**/*.ts", "src/main.ts", "src/serviceWorker.ts"],
+            rules: { "no-console": ["error", { allow: ["error"] }] },
+        },
         // Frontend composables and stores hold module state on purpose, and scripts and tests end with their run.
         { files: backendRoots.map((root) => `${root}/**`), rules: { "iglo/no-global-state": "error" } },
         ...(rewrittenBackend.length > 0

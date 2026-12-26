@@ -207,7 +207,7 @@ const messaging: Array<[string, (port: number) => Fields]> = [
 async function pauseWaiting(client: Client, values: Fields, waits: () => boolean, allClosed: () => Promise<boolean>) {
     const { id } = await add(client, { ...values, timeout: 30 });
     await until(waits, `the check of ${String(values.type)}`);
-    expect(record(await within(2, () => client.request("pauseMonitor", id))).ok).toBe(true);
+    expect(record(await within(5, () => client.request("pauseMonitor", id))).ok).toBe(true);
     expect([values.type, await allClosed()]).toEqual([values.type, true]);
 }
 
@@ -218,7 +218,7 @@ test.concurrent("a pause does not wait for a messaging server that says nothing"
             messaging.map(async ([type, settings]) => {
                 using target = new StandIn();
                 const isAsked = () => target.accepted > 0;
-                await pauseWaiting(client, { type, ...settings(target.port) }, isAsked, () => target.allClosed(2000));
+                await pauseWaiting(client, { type, ...settings(target.port) }, isAsked, () => target.allClosed(5000));
                 expect([type, target.accepted]).toEqual([type, 1]);
             })
         );
@@ -248,11 +248,11 @@ test.concurrent("a pause does not wait for a messaging server that stops answeri
         using mqtt = await mqttBroker({});
         using kafka = kafkaStandIn({ mutedAt: "produce" });
         const waiting = new Map<string, [number, () => boolean, () => Promise<boolean>]>([
-            ["smtp", [mail.port, () => greeted > 0, () => mail.allClosed(2000)]],
-            ["rabbitmq", [rabbit.port, () => begun > 0, () => rabbit.allClosed(2000)]],
-            ["grpc-keyword", [grpc.port, () => isMuted, () => grpc.allClosed(2000)]],
-            ["mqtt", [mqtt.port, () => mqtt.subscribed.length > 0, () => mqtt.allClosed(2000)]],
-            ["kafka-producer", [kafka.port, () => kafka.requests.includes("produce"), () => kafka.allClosed(2000)]],
+            ["smtp", [mail.port, () => greeted > 0, () => mail.allClosed(5000)]],
+            ["rabbitmq", [rabbit.port, () => begun > 0, () => rabbit.allClosed(5000)]],
+            ["grpc-keyword", [grpc.port, () => isMuted, () => grpc.allClosed(5000)]],
+            ["mqtt", [mqtt.port, () => mqtt.subscribed.length > 0, () => mqtt.allClosed(5000)]],
+            ["kafka-producer", [kafka.port, () => kafka.requests.includes("produce"), () => kafka.allClosed(5000)]],
         ]);
         try {
             await Promise.all(

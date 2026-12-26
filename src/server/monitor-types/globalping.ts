@@ -1,664 +1,542 @@
-// @ts-nocheck
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { Globalping, IpVersion, MeasurementStatus } from "globalping";
+import type { TypedMeasurementRequest } from "globalping";
+import { DOWN, UP } from "@/constants";
+import { observeUntil } from "@/server/certificate-observer";
+import type { CertificateObserver } from "@/server/certificate-observer";
+import { checkedText, CheckError, checkError, Excerpt } from "@/server/connection-error";
+import { checkStatusCode, encodeBase64 } from "@/server/http-utils";
+import { evaluateJsonQuery } from "@/server/json-query";
+import { parseJsonSetting } from "@/server/json-setting";
+import type { CheckFindings } from "@/server/monitor-record";
+import { CheckFailed, checkFailed } from "@/server/monitor-types/check";
+import type { MonitorCheck, TypeMemory } from "@/server/monitor-types/check";
+import { attempt } from "@/server/monitor-types/connection";
+import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
+import { logModule } from "@/server/services/logging";
+import { Sqlite } from "@/server/services/sqlite";
+import type { Settings } from "@/server/settings";
+import { getDaysRemaining } from "@/server/tls-cert";
+
+/** With all other columns, because the message of a check must not show anything that is private in them. */
+const GlobalpingSettings = Schema.StructWithRest(
+    Schema.Struct({
+        id: Schema.Number,
+        name: Schema.Unknown,
+        subtype: Schema.Unknown,
+        hostname: Schema.Unknown,
+        url: Schema.Unknown,
+        port: Schema.Unknown,
+        location: Schema.Unknown,
+        protocol: Schema.Unknown,
+        ip_family: Schema.Unknown,
+        ping_count: Schema.Unknown,
+        method: Schema.Unknown,
+        headers: Schema.Unknown,
+        cache_bust: Schema.Boolean,
+        ignore_tls: Schema.Boolean,
+        expiry_notification: Schema.Boolean,
+        accepted_statuscodes_json: Schema.Unknown,
+        keyword: Schema.Unknown,
+        invert_keyword: Schema.Boolean,
+        json_path: Schema.Unknown,
+        json_path_operator: Schema.Unknown,
+        expected_value: Schema.Unknown,
+        dns_resolve_server: Schema.Unknown,
+        dns_resolve_type: Schema.Unknown,
+        dns_last_result: Schema.Unknown,
+        auth_method: Schema.Unknown,
+        basic_auth_user: Schema.Unknown,
+        basic_auth_pass: Schema.Unknown,
+        bearer_token: Schema.Unknown,
+        oauth_token_url: Schema.Unknown,
+        oauth_client_id: Schema.Unknown,
+        oauth_client_secret: Schema.Unknown,
+        oauth_scopes: Schema.Unknown,
+        oauth_audience: Schema.Unknown,
+        oauth_auth_method: Schema.Unknown,
+        timeout: Schema.Number,
+    }),
+    [Schema.Record(Schema.String, Schema.Unknown)]
+);
+type GlobalpingSettings = typeof GlobalpingSettings.Type;
+
+const Milliseconds = Schema.optionalKey(Schema.NullOr(Schema.Number));
+
+const Probe = Schema.Struct({
+    city: Schema.optionalKey(Schema.Unknown),
+    state: Schema.optionalKey(Schema.Unknown),
+    country: Schema.optionalKey(Schema.Unknown),
+    continent: Schema.optionalKey(Schema.Unknown),
+    network: Schema.optionalKey(Schema.Unknown),
+    asn: Schema.optionalKey(Schema.Unknown),
+    tags: Schema.Array(Schema.String),
+});
+
+/** What a probe says for every type of measurement. */
+const common = { status: Schema.optionalKey(Schema.Unknown), rawOutput: Schema.optionalKey(Schema.Unknown) };
+
+const PingResult = Schema.Struct({
+    ...common,
+    timings: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.Unknown))),
+    stats: Schema.optionalKey(Schema.NullOr(Schema.Struct({ avg: Milliseconds }))),
+});
+
+const timings = Schema.optionalKey(Schema.NullOr(Schema.Struct({ total: Milliseconds })));
+
+const Certificate = Schema.Struct({
+    authorized: Schema.optionalKey(Schema.Unknown),
+    error: Schema.optionalKey(Schema.Unknown),
+    expiresAt: Schema.optionalKey(Schema.Unknown),
+    subject: Schema.optionalKey(Schema.Unknown),
+    issuer: Schema.optionalKey(Schema.Unknown),
+    fingerprint256: Schema.optionalKey(Schema.Unknown),
+});
+
+const HttpResult = Schema.Struct({
+    ...common,
+    timings,
+    statusCode: Schema.optionalKey(Schema.Unknown),
+    statusCodeName: Schema.optionalKey(Schema.Unknown),
+    tls: Schema.optionalKey(Schema.NullOr(Certificate)),
+});
+
+const DnsResult = Schema.Struct({
+    ...common,
+    timings,
+    statusCodeName: Schema.optionalKey(Schema.Unknown),
+    answers: Schema.optionalKey(
+        Schema.NullOr(Schema.Array(Schema.Struct({ value: Schema.optionalKey(Schema.Unknown) })))
+    ),
+});
+
+/** The record types whose values a keyword is looked for in. */
+const SEARCHED_RECORDS: ReadonlySet<unknown> = new Set([
+    "A",
+    "AAAA",
+    "ANY",
+    "CNAME",
+    "DNSKEY",
+    "DS",
+    "HTTPS",
+    "MX",
+    "NS",
+    "NSEC",
+    "PTR",
+    "RRSIG",
+    "SOA",
+    "SRV",
+    "SVCB",
+    "TXT",
+]);
+
+/** Such as "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1)". */
+function locationOf({ city, state, country, continent, network, asn, tags }: typeof Probe.Type) {
+    // A tag that ends in a number is likely a region of a cloud.
+    const region = tags.find((tag) => Number.isInteger(Number(tag.slice(-1))));
+    return [
+        `${String(city)}${state ? ` (${String(state)})` : ""}`,
+        String(country),
+        String(continent),
+        `${String(network)} (AS${String(asn)})`,
+        ...(region ? [`(${region})`] : []),
+    ].join(", ");
+}
+
+/** An error of the API with everything that it says about the request. */
+function describeApiError(error: { readonly type: string; readonly message: string; readonly params?: unknown }) {
+    const { type, message, params } = error;
+    const details = typeof params === "object" && params !== null ? Object.entries(params) : [];
+    return [`${type} ${message}.`, ...details.map(([name, value]) => `${name}: ${String(value)}`)].join("\n");
+}
+
+const CREDITS = "https://dash.globalping.io?view=add-credits";
+const outOfCredits = (hasToken: boolean) =>
+    new CheckError(
+        hasToken
+            ? `You have run out of credits. Get higher limits by sponsoring us or hosting probes. Learn more at ${CREDITS}.`
+            : `You have run out of credits. Get higher limits by creating an account. Sign up at ${CREDITS}.`
+    );
+
+/** Fails like a check that has found something. */
+const failedWith = (findings: Partial<CheckFindings>) => (cause: unknown) =>
+    new CheckFailed({ message: checkFailed(cause).message, cause, findings });
+
+/** The milliseconds until the deadline, or a failure. */
+const remainingUntil = (deadline: number) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        now < deadline
+            ? Effect.succeed(deadline - now)
+            : Effect.fail(checkFailed(new CheckError("Globalping monitor timed out.")))
+    );
+
+interface Api {
+    readonly token: string | undefined;
+    readonly userAgent: string;
+    readonly deadline: number;
+}
 
 /**
- * Globalping is a free and open-source tool that allows you to run network tests
- * and measurements from thousands of community hosted probes around the world.
- *
- * Library documentation: https://github.com/jsdelivr/globalping-typescript
- *
- * API documentation: https://globalping.io/docs/api.globalping.io
+ * A call of the API with the time that is left. The driver takes no signal: a stop does not wait for the call, which
+ * ends at the deadline.
  */
-import { observeUntil } from "@/server/certificate-observer";
-import { checkedText, CheckError, checkError, Excerpt } from "@/server/connection-error";
-import { parseJsonSetting } from "@/server/json-setting";
-import { MonitorType } from "@/server/monitor-types/monitor-type";
-import { Globalping, IpVersion, MeasurementStatus } from "globalping";
-import { log } from "@/server/logger";
-import { UP } from "@/constants";
-import { evaluateJsonQuery } from "@/server/json-query";
-import { checkStatusCode, encodeBase64 } from "@/server/http-utils";
-import { getDaysRemaining } from "@/server/tls-cert";
-import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
+const call = <A>({ token, userAgent, deadline }: Api, ask: (client: Globalping<false>) => Promise<A>) =>
+    Effect.flatMap(remainingUntil(deadline), (timeout) =>
+        attempt(() => ask(new Globalping({ auth: token, userAgent, timeout })))
+    );
 
-class GlobalpingMonitorType extends MonitorType {
-    name = "globalping";
+const logDebug = (message: string) => Effect.logDebug(message).pipe(Effect.annotateLogs(logModule("monitor")));
 
-    httpUserAgent = "";
-
-    /**
-     * @inheritdoc
-     */
-    constructor(store, settings, httpUserAgent) {
-        super();
-        this.store = store;
-        this.settings = settings;
-        this.httpUserAgent = httpUserAgent;
-    }
-
-    /**
-     * @inheritdoc
-     */
-    async check(monitor, heartbeat, server, _heartbeatData?, signal?: AbortSignal) {
-        const apiKey = await this.settings.get("globalpingApiToken");
-        const timeout = (monitor.timeout ?? 20) * 1000;
-        const deadline = Date.now() + timeout;
-        const clientOptions = {
-            auth: apiKey,
-            userAgent: this.httpUserAgent,
-        };
-        const client = new Globalping({ ...clientOptions, timeout });
-
-        const hasAPIToken = !!apiKey;
-        switch (monitor.subtype) {
-            case "ping":
-                await this.ping(client, monitor, heartbeat, hasAPIToken, clientOptions, deadline);
-                break;
-            case "http":
-                await this.http(
-                    client,
-                    monitor,
-                    heartbeat,
-                    hasAPIToken,
-                    clientOptions,
-                    deadline,
-                    {
-                        certificates: server?.certificates && observeUntil(server.certificates, signal),
-                    },
-                    signal
-                );
-                break;
-            case "dns":
-                await this.dns(client, monitor, heartbeat, hasAPIToken, this.store, clientOptions, deadline, signal);
-                break;
+/** Waits until a measurement is no longer in progress. */
+const awaitMeasurement = Effect.fnUntraced(function* (api: Api, id: string) {
+    const poll = call(api, (client) => client.getMeasurement(id));
+    let answer = yield* poll;
+    while (answer.ok && answer.data.status === MeasurementStatus.IN_PROGRESS) {
+        const now = yield* Clock.currentTimeMillis;
+        yield* Effect.sleep(Math.max(0, Math.min(500, api.deadline - now)));
+        if ((yield* Clock.currentTimeMillis) >= api.deadline) {
+            return yield* checkFailed(checkError`Timed out waiting for measurement ${id} to finish.`);
         }
+        answer = yield* poll;
+    }
+    return answer;
+});
+
+const unreadable = () => checkFailed(new CheckError("Globalping sent a result that cannot be read"));
+
+const notMeasured = (location: string, { rawOutput }: { readonly rawOutput?: unknown }) =>
+    checkFailed(checkError`${location} : Failed: ${rawOutput}`);
+
+/** Lets a probe measure, and returns what it says. Fails if the probe could not. */
+const measure = Effect.fnUntraced(function* <
+    Result extends { readonly status?: unknown; readonly rawOutput?: unknown },
+>(
+    api: Api,
+    settings: GlobalpingSettings,
+    Result: Schema.Decoder<Result>,
+    request: { readonly type: "ping" | "http" | "dns"; readonly target: string; readonly measurementOptions: object }
+) {
+    const { type, target, measurementOptions } = request;
+    yield* logDebug(`Globalping create measurement: ${type} ${target}`);
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The API checks the stored values and says what is wrong.
+    const body = {
+        type,
+        target,
+        inProgressUpdates: false,
+        limit: 1,
+        locations: [{ magic: settings.location }],
+        measurementOptions,
+    } as TypedMeasurementRequest;
+    const create = call(api, (client) => client.createMeasurement(body));
+    const first = yield* create;
+    const created = !first.ok && Globalping.isHttpStatus(500, first) ? yield* create : first;
+    if ("error" in created.data) {
+        const reason = Globalping.isHttpStatus(429, created)
+            ? outOfCredits(api.token !== undefined)
+            : describeApiError(created.data.error);
+        return yield* checkFailed(checkError`Failed to create measurement: ${reason}`);
     }
 
-    /**
-     * Handles ping monitors.
-     * @param {Client} client - The client object.
-     * @param {Monitor} monitor - The monitor object.
-     * @param {Heartbeat} heartbeat - The heartbeat object.
-     * @param {boolean} hasAPIToken - Whether the monitor has an API token.
-     * @returns {Promise<void>} A promise that resolves when the ping monitor is handled.
-     */
-    async ping(client, monitor, heartbeat, hasAPIToken, clientOptions, deadline) {
-        const opts = {
-            type: "ping",
-            target: monitor.hostname,
-            inProgressUpdates: false,
-            limit: 1,
-            locations: [{ magic: monitor.location }],
-            measurementOptions: {
-                packets: monitor.ping_count,
-                protocol: monitor.protocol,
+    const { id } = created.data;
+    yield* logDebug(`Globalping fetch measurement: ${id}`);
+    const { data } = yield* awaitMeasurement(api, id);
+    if ("error" in data) {
+        const reason = describeApiError(data.error);
+        return yield* checkFailed(checkError`Failed to fetch measurement (${id}): ${reason}`);
+    }
+    yield* Effect.try({ try: () => Globalping.assertMeasurementFinished(data), catch: checkFailed });
+
+    const Results = Schema.NonEmptyArray(Schema.Struct({ probe: Probe, result: Result }));
+    const [{ probe, result }] = yield* Schema.decodeUnknownEffect(Results)(data.results).pipe(
+        Effect.mapError(unreadable)
+    );
+    const location = locationOf(probe);
+    return result.status === "failed" ? yield* notMeasured(location, result) : { location, result };
+});
+
+const ipVersionOf = ({ ip_family }: GlobalpingSettings) => {
+    if (ip_family === "ipv4") {
+        return { ipVersion: IpVersion[4] };
+    }
+    return ip_family === "ipv6" ? { ipVersion: IpVersion[6] } : {};
+};
+
+const resolverOf = ({ dns_resolve_server }: GlobalpingSettings) =>
+    dns_resolve_server ? { resolver: dns_resolve_server } : {};
+
+const checkPing = Effect.fnUntraced(function* (api: Api, settings: GlobalpingSettings) {
+    const { location, result } = yield* measure(api, settings, PingResult, {
+        type: "ping",
+        target: String(settings.hostname),
+        measurementOptions: {
+            packets: settings.ping_count,
+            protocol: settings.protocol,
+            ...(settings.protocol === "TCP" && settings.port ? { port: settings.port } : {}),
+            ...ipVersionOf(settings),
+        },
+    });
+    if (!result.timings?.length) {
+        return yield* notMeasured(location, result);
+    }
+    if (!result.stats) {
+        return yield* unreadable();
+    }
+    return { status: UP, msg: `${location} : OK`, ping: result.stats.avg || 0 };
+});
+
+const oauthHeader = Effect.fnUntraced(function* (settings: GlobalpingSettings, memory: TypeMemory, timeout: number) {
+    if (new Date((memory.oauthAccessToken?.expires_at ?? 0) * 1000) <= new Date()) {
+        memory.oauthAccessToken = yield* getOAuthClientCredentialsToken(
+            settings.oauth_token_url,
+            settings.oauth_client_id,
+            settings.oauth_client_secret,
+            settings.oauth_scopes,
+            settings.oauth_audience,
+            settings.oauth_auth_method,
+            timeout
+        );
+    }
+    const token = memory.oauthAccessToken;
+    return `${String(token?.token_type)} ${String(token?.access_token)}`;
+});
+
+const authorizationOf = Effect.fnUntraced(function* (
+    settings: GlobalpingSettings,
+    memory: TypeMemory,
+    deadline: number
+) {
+    switch (settings.auth_method) {
+        case "basic":
+            return { Authorization: `Basic ${encodeBase64(settings.basic_auth_user, settings.basic_auth_pass)}` };
+        case "bearer":
+            return { Authorization: `Bearer ${String(settings.bearer_token)}` };
+        case "oauth2-cc": {
+            const Authorization = yield* oauthHeader(settings, memory, yield* remainingUntil(deadline)).pipe(
+                Effect.mapError(({ cause }) => checkFailed(checkError`The oauth config is invalid. ${cause}`))
+            );
+            return { Authorization };
+        }
+        default:
+            return {};
+    }
+});
+
+/** The message of an up monitor whose page has the keyword, or does not have it if that is what the owner wants. */
+function judgeKeyword(settings: GlobalpingSettings, output: string, answer: string) {
+    const isFound = output.includes(String(settings.keyword));
+    if (isFound !== settings.invert_keyword) {
+        return Effect.succeed(`${answer}, keyword ${isFound ? "is" : "not"} found`);
+    }
+    const text = output.replaceAll(/<[^>]*>?|[\n\r]|\s+/gm, " ").trim();
+    const shown = text.length > 50 ? new Excerpt(text, 47) : text;
+    return Effect.fail(
+        checkFailed(
+            isFound
+                ? checkError`${answer}, but keyword is present in [${shown}]`
+                : checkError`${answer}, but keyword is not in [${shown}]`
+        )
+    );
+}
+
+const judgeJson = Effect.fnUntraced(function* (
+    settings: GlobalpingSettings,
+    { oauthAccessToken }: TypeMemory,
+    output: unknown,
+    location: string
+) {
+    const { json_path, expected_value } = settings;
+    const operator = String(settings.json_path_operator ?? undefined);
+    const { status, response } = yield* evaluateJsonQuery(
+        output,
+        json_path ? String(json_path) : "",
+        operator,
+        String(expected_value)
+    );
+    return status
+        ? checkedText({
+              ...settings,
+              oauthAccessToken,
+          })`${location} : JSON query passes (comparing ${response} ${operator} ${expected_value})`
+        : yield* checkFailed(
+              checkError`${location} : JSON query does not pass (comparing ${response} ${operator} ${expected_value})`
+          );
+});
+
+const makeCheckHttp = (certificates: CertificateObserver) => {
+    /** Stores the certificate, and tells the owner if it ends soon. */
+    const observe = (settings: GlobalpingSettings, seen: typeof Certificate.Type) => {
+        const validTo = new Date(String(seen.expiresAt));
+        const fingerprint = String(seen.fingerprint256 ?? "");
+        const info = {
+            valid: seen.authorized,
+            certInfo: {
+                subject: Object.assign({}, seen.subject),
+                issuer: seen.issuer,
+                validTo,
+                daysRemaining: getDaysRemaining(new Date(), validTo),
+                fingerprint,
+                fingerprint256: fingerprint,
+                certType: "",
             },
         };
-
-        if (monitor.protocol === "TCP" && monitor.port) {
-            opts.measurementOptions.port = monitor.port;
-        }
-
-        if (monitor.ipFamily === "ipv4") {
-            opts.measurementOptions.ipVersion = IpVersion[4];
-        } else if (monitor.ipFamily === "ipv6") {
-            opts.measurementOptions.ipVersion = IpVersion[6];
-        }
-
-        log.debug("monitor", `Globalping create measurement: ${opts.type} ${opts.target}`);
-        let res = await this.createMeasurement(client, clientOptions, opts, deadline);
-
-        // Retry if the server returns a 500 error
-        if (!res.ok && Globalping.isHttpStatus(500, res)) {
-            res = await this.createMeasurement(client, clientOptions, opts, deadline);
-        }
-
-        if (!res.ok) {
-            if (Globalping.isHttpStatus(429, res)) {
-                throw checkError`Failed to create measurement: ${new CheckError(this.formatTooManyRequestsError(hasAPIToken))}`;
-            }
-            throw checkError`Failed to create measurement: ${this.formatApiError(res.data.error)}`;
-        }
-
-        log.debug("monitor", `Globalping fetch measurement: ${res.data.id}`);
-        let measurement = clientOptions
-            ? await this.awaitMeasurement(clientOptions, res.data.id, this.remaining(deadline))
-            : await client.awaitMeasurement(res.data.id);
-
-        if (!measurement.ok) {
-            throw checkError`Failed to fetch measurement (${res.data.id}): ${this.formatApiError(measurement.data.error)}`;
-        }
-
-        const probe = measurement.data.results[0].probe;
-        const result = measurement.data.results[0].result;
-
-        if (result.status === "failed") {
-            throw checkError`${this.formatProbeLocation(probe)} : Failed: ${result.rawOutput}`;
-        }
-
-        if (!result.timings?.length) {
-            throw checkError`${this.formatProbeLocation(probe)} : Failed: ${result.rawOutput}`;
-        }
-
-        heartbeat.ping = result.stats.avg || 0;
-        heartbeat.msg = this.formatResponse(probe, "OK");
-        heartbeat.status = UP;
-    }
-
-    /**
-     * Handles HTTP monitors.
-     * @param {Client} client - The client object.
-     * @param {Monitor} monitor - The monitor object.
-     * @param {Heartbeat} heartbeat - The heartbeat object.
-     * @param {boolean} hasAPIToken - Whether the monitor has an API token.
-     * @returns {Promise<void>} A promise that resolves when the HTTP monitor is handled.
-     */
-    async http(client, monitor, heartbeat, hasAPIToken, clientOptions, deadline, server, signal?: AbortSignal) {
-        const url = new URL(monitor.url);
-
-        let protocol = url.protocol.replace(":", "").toUpperCase();
-        if (monitor.protocol === "HTTP2") {
-            protocol = "HTTP2";
-        }
-
-        const basicAuthHeader = this.getBasicAuthHeader(monitor);
-        const bearerAuthHeader = this.getBearerAuthHeader(monitor);
-        const oauth2AuthHeader = await this.getOauth2AuthHeader(
-            monitor,
-            deadline ? this.remaining(deadline) : undefined,
-            signal
-        );
-        const headers = {
-            ...basicAuthHeader,
-            ...bearerAuthHeader,
-            ...oauth2AuthHeader,
-            ...(monitor.headers ? parseJsonSetting(monitor.headers) : {}),
+        const monitor = {
+            id: settings.id,
+            name: String(settings.name),
+            url: typeof settings.url === "string" ? settings.url : null,
+            getIgnoreTls: () => settings.ignore_tls,
+            isEnabledExpiryNotification: () => settings.expiry_notification,
         };
+        return attempt((signal) => observeUntil(certificates, signal).observe(monitor, info));
+    };
 
-        if (monitor.cacheBust) {
-            const randomFloatString = Math.random().toString(36);
-            const cacheBust = randomFloatString.substring(2);
-            url.searchParams.set("iglo_monitor_cachebuster", cacheBust);
+    return Effect.fnUntraced(function* (api: Api, settings: GlobalpingSettings, memory: TypeMemory) {
+        const url = yield* Effect.try({ try: () => new URL(String(settings.url)), catch: checkFailed });
+        const protocol = settings.protocol === "HTTP2" ? "HTTP2" : url.protocol.replace(":", "").toUpperCase();
+        const authorization = yield* authorizationOf(settings, memory, api.deadline);
+        const headers = yield* Effect.try({
+            try: () => ({
+                ...authorization,
+                ...Object.assign({}, settings.headers ? parseJsonSetting(String(settings.headers)) : {}),
+            }),
+            catch: checkFailed,
+        });
+        if (settings.cache_bust) {
+            url.searchParams.set("iglo_monitor_cachebuster", Math.random().toString(36).slice(2));
         }
 
-        const opts = {
+        const { location, result } = yield* measure(api, settings, HttpResult, {
             type: "http",
             target: url.hostname,
-            inProgressUpdates: false,
-            limit: 1,
-            locations: [{ magic: monitor.location }],
             measurementOptions: {
                 request: {
                     host: url.hostname,
                     path: url.pathname,
                     query: url.search ? url.search.slice(1) : undefined,
-                    method: monitor.method,
+                    method: settings.method,
                     headers,
                 },
-                protocol: protocol,
-            },
-        };
-
-        if (url.port) {
-            opts.measurementOptions.port = parseInt(url.port);
-        }
-
-        if (monitor.ipFamily === "ipv4") {
-            opts.measurementOptions.ipVersion = IpVersion[4];
-        } else if (monitor.ipFamily === "ipv6") {
-            opts.measurementOptions.ipVersion = IpVersion[6];
-        }
-
-        if (monitor.dns_resolve_server) {
-            opts.measurementOptions.resolver = monitor.dns_resolve_server;
-        }
-
-        log.debug("monitor", `Globalping create measurement: ${opts.type} ${opts.target}`);
-        let res = await this.createMeasurement(client, clientOptions, opts, deadline);
-
-        // Retry if the server returns a 500 error
-        if (!res.ok && Globalping.isHttpStatus(500, res)) {
-            res = await this.createMeasurement(client, clientOptions, opts, deadline);
-        }
-
-        if (!res.ok) {
-            if (Globalping.isHttpStatus(429, res)) {
-                throw checkError`Failed to create measurement: ${new CheckError(this.formatTooManyRequestsError(hasAPIToken))}`;
-            }
-            throw checkError`Failed to create measurement: ${this.formatApiError(res.data.error)}`;
-        }
-
-        log.debug("monitor", `Globalping fetch measurement: ${res.data.id}`);
-        let measurement = clientOptions
-            ? await this.awaitMeasurement(clientOptions, res.data.id, this.remaining(deadline))
-            : await client.awaitMeasurement(res.data.id);
-
-        if (!measurement.ok) {
-            throw checkError`Failed to fetch measurement (${res.data.id}): ${this.formatApiError(measurement.data.error)}`;
-        }
-
-        const probe = measurement.data.results[0].probe;
-        const result = measurement.data.results[0].result;
-
-        if (result.status === "failed") {
-            throw checkError`${this.formatProbeLocation(probe)} : Failed: ${result.rawOutput}`;
-        }
-
-        heartbeat.ping = result.timings.total || 0;
-
-        if (!checkStatusCode(result.statusCode, JSON.parse(monitor.accepted_statuscodes_json))) {
-            throw checkError`${this.formatProbeLocation(probe)} : Status code ${result.statusCode} not accepted. Output: ${result.rawOutput}`;
-        }
-
-        heartbeat.msg = this.formatResponse(probe, `${result.statusCode} - ${result.statusCodeName}`);
-
-        // keyword
-        if (monitor.keyword) {
-            await this.handleKeywordForHTTP(monitor, heartbeat, result, probe);
-            return;
-        }
-
-        // json-query
-        if (monitor.expectedValue) {
-            await this.handleJSONQueryForHTTP(monitor, heartbeat, result, probe);
-            return;
-        }
-
-        await this.handleTLSInfo(monitor, protocol, probe, result.tls, server?.certificates);
-
-        heartbeat.msg = this.formatResponse(probe, "OK");
-        heartbeat.status = UP;
-    }
-
-    /**
-     * Handles DNS monitors.
-     * @param {Client} client - The client object.
-     * @param {Monitor} monitor - The monitor object.
-     * @param {Heartbeat} heartbeat - The heartbeat object.
-     * @param {boolean} hasAPIToken - Whether the monitor has an API token.
-     * @param {object} store - The SQLite store.
-     * @returns {Promise<void>} A promise that resolves when the HTTP monitor is handled.
-     */
-    async dns(client, monitor, heartbeat, hasAPIToken, store, clientOptions, deadline, signal?: AbortSignal) {
-        const opts = {
-            type: "dns",
-            target: monitor.hostname,
-            inProgressUpdates: false,
-            limit: 1,
-            locations: [{ magic: monitor.location }],
-            measurementOptions: {
-                query: {
-                    type: monitor.dns_resolve_type,
-                },
-                port: monitor.port,
-                protocol: monitor.protocol,
-            },
-        };
-
-        if (monitor.ipFamily === "ipv4") {
-            opts.measurementOptions.ipVersion = IpVersion[4];
-        } else if (monitor.ipFamily === "ipv6") {
-            opts.measurementOptions.ipVersion = IpVersion[6];
-        }
-
-        if (monitor.dns_resolve_server) {
-            opts.measurementOptions.resolver = monitor.dns_resolve_server;
-        }
-
-        log.debug("monitor", `Globalping create measurement: ${opts.type} ${opts.target}`);
-        let res = await this.createMeasurement(client, clientOptions, opts, deadline);
-
-        log.debug("monitor", `Globalping measurement created: ${res.ok}`);
-
-        // Retry if the server returns a 500 error
-        if (!res.ok && Globalping.isHttpStatus(500, res)) {
-            res = await this.createMeasurement(client, clientOptions, opts, deadline);
-        }
-
-        if (!res.ok) {
-            if (Globalping.isHttpStatus(429, res)) {
-                throw checkError`Failed to create measurement: ${new CheckError(this.formatTooManyRequestsError(hasAPIToken))}`;
-            }
-            throw checkError`Failed to create measurement: ${this.formatApiError(res.data.error)}`;
-        }
-
-        log.debug("monitor", `Globalping fetch measurement: ${res.data.id}`);
-        let measurement = clientOptions
-            ? await this.awaitMeasurement(clientOptions, res.data.id, this.remaining(deadline))
-            : await client.awaitMeasurement(res.data.id);
-
-        if (!measurement.ok) {
-            throw checkError`Failed to fetch measurement (${res.data.id}): ${this.formatApiError(measurement.data.error)}`;
-        }
-
-        const probe = measurement.data.results[0].probe;
-        const result = measurement.data.results[0].result;
-
-        if (result.status === "failed") {
-            throw checkError`${this.formatProbeLocation(probe)} : Failed: ${result.rawOutput}`;
-        }
-
-        let dnsMessage = (result.answers || []).map((answer) => answer.value).join(" | ");
-        const values = (result.answers || []).map((answer) => answer.value);
-
-        let recordMatched = true;
-
-        // keyword
-        if (monitor.keyword) {
-            recordMatched = this.checkDNSRecordValueMatch(monitor, values, monitor.keyword);
-        }
-
-        if (monitor.dns_last_result !== dnsMessage && dnsMessage !== undefined && !signal?.aborted) {
-            await store.exec("UPDATE `monitor` SET dns_last_result = ? WHERE id = ? ", [dnsMessage, monitor.id]);
-        }
-
-        heartbeat.ping = result.timings.total || 0;
-
-        if (!dnsMessage) {
-            dnsMessage = `No records found. ${result.statusCodeName}`;
-        }
-
-        if (!recordMatched) {
-            throw checkError`${this.formatProbeLocation(probe)} : No record matched. ${dnsMessage}`;
-        }
-
-        heartbeat.msg = this.formatResponse(probe, dnsMessage);
-        heartbeat.status = UP;
-    }
-
-    /**
-     * Poll a measurement within the monitor deadline. Each request receives only
-     * the remaining time, so the Globalping fetch is aborted at the same deadline.
-     * @param {object} clientOptions Globalping client options
-     * @param {string} id Measurement ID
-     * @param {number} timeout Overall timeout in milliseconds
-     * @returns {Promise<object>} Finished measurement response
-     */
-    async awaitMeasurement(clientOptions, id, timeout) {
-        const deadline = Date.now() + timeout;
-        while (Date.now() < deadline) {
-            const remaining = deadline - Date.now();
-            const measurement = await new Globalping({ ...clientOptions, timeout: remaining }).getMeasurement(id);
-            if (!measurement.ok || measurement.data.status !== MeasurementStatus.IN_PROGRESS) {
-                if (measurement.ok) {
-                    Globalping.assertMeasurementFinished(measurement.data);
-                }
-                return measurement;
-            }
-            await Bun.sleep(Math.max(0, Math.min(500, deadline - Date.now())));
-        }
-        throw checkError`Timed out waiting for measurement ${id} to finish.`;
-    }
-
-    /**
-     * Create a measurement using only the time left in the monitor budget.
-     * Direct method tests may omit clientOptions and keep using their injected client.
-     * @param {Globalping} client Injected or production client
-     * @param {object | undefined} clientOptions Production client options
-     * @param {object} options Measurement options
-     * @param {number | undefined} deadline Overall monitor deadline
-     * @returns {Promise<object>} Measurement response
-     */
-    createMeasurement(client, clientOptions, options, deadline) {
-        if (!clientOptions) {
-            return client.createMeasurement(options);
-        }
-        return new Globalping({ ...clientOptions, timeout: this.remaining(deadline) }).createMeasurement(options);
-    }
-
-    /**
-     * Return the positive time remaining before a deadline.
-     * @param {number} deadline Absolute deadline in milliseconds
-     * @returns {number} Remaining milliseconds
-     */
-    remaining(deadline) {
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) {
-            throw new CheckError("Globalping monitor timed out.");
-        }
-        return remaining;
-    }
-
-    /**
-     * Handles keyword for HTTP monitors.
-     * @param {Monitor} monitor - The monitor object.
-     * @param {Array<string>} values - The values to search for.
-     * @param {string} keyword - The keyword to search for.
-     * @returns {boolean} True if the regex matches, false otherwise.
-     */
-    checkDNSRecordValueMatch(monitor, values, keyword) {
-        const regex = new RegExp(keyword, "i");
-
-        switch (monitor.dns_resolve_type) {
-            case "A":
-            case "AAAA":
-            case "ANY":
-            case "CNAME":
-            case "DNSKEY":
-            case "DS":
-            case "HTTPS":
-            case "MX":
-            case "NS":
-            case "NSEC":
-            case "PTR":
-            case "RRSIG":
-            case "SOA":
-            case "SRV":
-            case "SVCB":
-            case "TXT":
-                return values.some((record) => regex.test(record));
-        }
-
-        return false;
-    }
-
-    /**
-     * Handles keyword search for HTTP monitors.
-     * @param {Monitor} monitor - The monitor object.
-     * @param {Heartbeat} heartbeat - The heartbeat object.
-     * @param {Result} result - The result object.
-     * @param {Probe} probe - The probe object.
-     * @returns {Promise<void>}
-     */
-    async handleKeywordForHTTP(monitor, heartbeat, result, probe) {
-        let data = result.rawOutput;
-        let keywordFound = data.includes(monitor.keyword);
-
-        if (keywordFound === Boolean(monitor.invertKeyword)) {
-            data = data.replace(/<[^>]*>?|[\n\r]|\s+/gm, " ").trim();
-            const shown = data.length > 50 ? new Excerpt(data, 47) : data;
-            throw keywordFound
-                ? checkError`${heartbeat.msg}, but keyword is present in [${shown}]`
-                : checkError`${heartbeat.msg}, but keyword is not in [${shown}]`;
-        }
-
-        heartbeat.msg += ", keyword " + (keywordFound ? "is" : "not") + " found";
-        heartbeat.status = UP;
-    }
-
-    /**
-     * Handles JSON query for HTTP monitors.
-     * @param {Monitor} monitor - The monitor object.
-     * @param {Heartbeat} heartbeat - The heartbeat object.
-     * @param {Result} result - The result object.
-     * @param {Probe} probe - The probe object.
-     * @returns {Promise<void>} A promise that resolves when the JSON query is handled.
-     */
-    async handleJSONQueryForHTTP(monitor, heartbeat, result, probe) {
-        const { status, response } = await evaluateJsonQuery(
-            result.rawOutput,
-            monitor.jsonPath,
-            monitor.jsonPathOperator,
-            monitor.expectedValue
-        );
-
-        if (!status) {
-            throw checkError`${this.formatProbeLocation(probe)} : JSON query does not pass (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
-        }
-
-        heartbeat.msg = checkedText(
-            monitor
-        )`${this.formatProbeLocation(probe)} : JSON query passes (comparing ${response} ${monitor.jsonPathOperator} ${monitor.expectedValue})`;
-        heartbeat.status = UP;
-    }
-
-    /**
-     * Updates the TLS information for a monitor.
-     * @param {object} monitor - The monitor object.
-     * @param {string} protocol - The protocol used for the monitor.
-     * @param {object} probe - The probe object containing location information.
-     * @param {object} tlsInfo - The TLS information object.
-     * @param {CertificateObserver} certificates - Stores the certificate and sends its notices.
-     * @returns {Promise<void>}
-     */
-    async handleTLSInfo(monitor, protocol, probe, tlsInfo, certificates) {
-        if (!tlsInfo) {
-            return;
-        }
-
-        if (!monitor.ignoreTls && protocol === "HTTPS" && !tlsInfo.authorized) {
-            throw checkError`${this.formatProbeLocation(probe)} : TLS certificate is not authorized: ${tlsInfo.error}`;
-        }
-
-        const validTo = new Date(tlsInfo.expiresAt);
-        await certificates.observe(monitor, {
-            valid: tlsInfo.authorized,
-            certInfo: {
-                subject: tlsInfo.subject,
-                issuer: tlsInfo.issuer,
-                validTo: validTo,
-                daysRemaining: getDaysRemaining(new Date(), validTo),
-                fingerprint: tlsInfo.fingerprint256,
-                fingerprint256: tlsInfo.fingerprint256,
-                certType: "",
+                protocol,
+                ...(url.port ? { port: Number(url.port) } : {}),
+                ...ipVersionOf(settings),
+                ...resolverOf(settings),
             },
         });
-    }
-
-    /**
-     * Generates the OAuth2 authorization header for the monitor if it is enabled.
-     * @param {object} monitor - The monitor object containing authentication information.
-     * @returns {Promise<object>} The OAuth2 authorization header.
-     */
-    async getOauth2AuthHeader(monitor, timeout, signal?: AbortSignal) {
-        if (monitor.auth_method !== "oauth2-cc") {
-            return {};
+        if (!result.timings) {
+            return yield* notMeasured(location, result);
         }
 
-        try {
-            if (new Date((monitor.oauthAccessToken?.expires_at || 0) * 1000) <= new Date()) {
-                const oAuthAccessToken = await getOAuthClientCredentialsToken(
-                    monitor.oauth_token_url,
-                    monitor.oauth_client_id,
-                    monitor.oauth_client_secret,
-                    monitor.oauth_scopes,
-                    monitor.oauth_audience,
-                    monitor.oauth_auth_method,
-                    timeout
+        const ping = result.timings.total || 0;
+        const judge = Effect.gen(function* () {
+            const { statusCode, statusCodeName, rawOutput, tls } = result;
+            const accepted = yield* Effect.try({
+                try: () => {
+                    const codes: unknown = JSON.parse(String(settings.accepted_statuscodes_json));
+                    return typeof statusCode === "number" && checkStatusCode(statusCode, codes);
+                },
+                catch: checkFailed,
+            });
+            if (!accepted) {
+                return yield* checkFailed(
+                    checkError`${location} : Status code ${statusCode} not accepted. Output: ${rawOutput}`
                 );
-                log.debug(
-                    "monitor",
-                    `[${monitor.name}] Obtained oauth access-token. Expires at ${new Date(oAuthAccessToken.expires_at * 1000)}`
-                );
-
-                // The monitor may run again by now, with a newer token.
-                signal?.throwIfAborted();
-                monitor.oauthAccessToken = oAuthAccessToken;
             }
-            return {
-                Authorization: monitor.oauthAccessToken.token_type + " " + monitor.oauthAccessToken.access_token,
-            };
-        } catch (e) {
-            throw checkError`The oauth config is invalid. ${e}`;
-        }
-    }
-
-    /**
-     * Generates the basic authentication header for a monitor if it is enabled.
-     * @param {object} monitor - The monitor object.
-     * @returns {object} The basic authentication header.
-     */
-    getBasicAuthHeader(monitor) {
-        if (monitor.auth_method !== "basic") {
-            return {};
-        }
-
-        return {
-            Authorization: "Basic " + encodeBase64(monitor.basic_auth_user, monitor.basic_auth_pass),
-        };
-    }
-
-    /**
-     * Generates the bearer authentication header for a monitor if it is enabled.
-     * @param {object} monitor - The monitor object.
-     * @returns {object} The bearer authentication header.
-     */
-    getBearerAuthHeader(monitor) {
-        if (monitor.auth_method !== "bearer") {
-            return {};
-        }
-
-        return {
-            Authorization: "Bearer " + monitor.bearer_token,
-        };
-    }
-
-    /**
-     * Generates a formatted error message for API errors.
-     * @param {Error} error - The API error object.
-     * @returns {string} The formatted error message.
-     */
-    formatApiError(error) {
-        let str = `${error.type} ${error.message}.`;
-        if (error.params) {
-            for (const key in error.params) {
-                str += `\n${key}: ${error.params[key]}`;
+            if (settings.keyword) {
+                const answer = `${location} : ${String(statusCode)} - ${String(statusCodeName)}`;
+                return yield* judgeKeyword(settings, String(rawOutput), answer);
             }
-        }
-        return str;
-    }
-
-    /**
-     * Generates a formatted error message for too many requests.
-     * @param {boolean} hasAPIToken - Indicates whether an API token is available.
-     * @returns {string} The formatted error message.
-     */
-    formatTooManyRequestsError(hasAPIToken) {
-        const creditsHelpLink = "https://dash.globalping.io?view=add-credits";
-        if (hasAPIToken) {
-            return `You have run out of credits. Get higher limits by sponsoring us or hosting probes. Learn more at ${creditsHelpLink}.`;
-        }
-        return `You have run out of credits. Get higher limits by creating an account. Sign up at ${creditsHelpLink}.`;
-    }
-
-    /**
-     * Returns the formatted probe location string. e.g "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1)"
-     * @param {object} probe - The probe object containing location information.
-     * @returns {string} The formatted probe location string.
-     */
-    formatProbeLocation(probe) {
-        let tag = "";
-
-        for (const t of probe.tags) {
-            // If tag ends in a number, it's likely a region code and should be displayed
-            if (Number.isInteger(Number(t.slice(-1)))) {
-                tag = t;
-                break;
+            if (settings.expected_value) {
+                return yield* judgeJson(settings, memory, rawOutput, location);
             }
-        }
-        return `${probe.city}${probe.state ? ` (${probe.state})` : ""}, ${probe.country}, ${probe.continent}, ${
-            probe.network
-        } (AS${probe.asn})${tag ? `, (${tag})` : ""}`;
-    }
+            if (tls) {
+                if (!settings.ignore_tls && protocol === "HTTPS" && !tls.authorized) {
+                    return yield* checkFailed(
+                        checkError`${location} : TLS certificate is not authorized: ${tls.error}`
+                    );
+                }
+                yield* observe(settings, tls);
+            }
+            return `${location} : OK`;
+        });
+        const msg = yield* Effect.mapError(judge, ({ cause }) => failedWith({ ping })(cause));
+        return { status: UP, msg, ping };
+    });
+};
 
-    /**
-     * Formats the response text with the probe location.
-     * @param {object} probe - The probe object containing location information.
-     * @param {string} text - The response text to append.
-     * @returns {string} The formatted response text.
-     */
-    formatResponse(probe, text) {
-        return `${this.formatProbeLocation(probe)} : ${text}`;
-    }
-}
+/** Lets a probe of Globalping, somewhere in the world, ask the target. */
+export const makeGlobalpingCheck = ({
+    settings: store,
+    certificates,
+    getUserAgent,
+}: {
+    readonly settings: Pick<Settings, "get">;
+    readonly certificates: CertificateObserver;
+    readonly getUserAgent: () => string;
+}) =>
+    Effect.gen(function* () {
+        const sqlite = yield* Sqlite;
+        const userAgent = getUserAgent();
+        const checkHttp = makeCheckHttp(certificates);
 
-export { GlobalpingMonitorType };
+        const checkDns = Effect.fnUntraced(function* (api: Api, settings: GlobalpingSettings) {
+            const { location, result } = yield* measure(api, settings, DnsResult, {
+                type: "dns",
+                target: String(settings.hostname),
+                measurementOptions: {
+                    query: { type: settings.dns_resolve_type },
+                    port: settings.port,
+                    protocol: settings.protocol,
+                    ...ipVersionOf(settings),
+                    ...resolverOf(settings),
+                },
+            });
+            if (!result.timings) {
+                return yield* notMeasured(location, result);
+            }
+            const values = (result.answers ?? []).map(({ value }) => value);
+            const isMatched =
+                !settings.keyword ||
+                (yield* Effect.try({
+                    try: () => {
+                        const pattern = new RegExp(String(settings.keyword), "i");
+                        return (
+                            SEARCHED_RECORDS.has(settings.dns_resolve_type) &&
+                            values.some((value) => pattern.test(String(value)))
+                        );
+                    },
+                    catch: checkFailed,
+                }));
+            const found = values.join(" | ");
+            if (settings.dns_last_result !== found) {
+                yield* sqlite
+                    .exec("UPDATE `monitor` SET dns_last_result = ? WHERE id = ?", [found, settings.id])
+                    .pipe(Effect.mapError(checkFailed));
+            }
+
+            const ping = result.timings.total || 0;
+            const message = found || `No records found. ${String(result.statusCodeName)}`;
+            return isMatched
+                ? { status: UP, msg: `${location} : ${message}`, ping }
+                : yield* failedWith({ ping })(checkError`${location} : No record matched. ${message}`);
+        });
+
+        const check: MonitorCheck<GlobalpingSettings>["check"] = Effect.fnUntraced(function* (settings, memory) {
+            const token = yield* attempt(() => store.get("globalpingApiToken"));
+            const deadline = (yield* Clock.currentTimeMillis) + settings.timeout * 1000;
+            const api = { token: token ? String(token) : undefined, userAgent, deadline };
+            switch (settings.subtype) {
+                case "ping":
+                    return yield* checkPing(api, settings);
+                case "http":
+                    return yield* checkHttp(api, settings, memory);
+                case "dns":
+                    return yield* checkDns(api, settings);
+                default:
+                    // Also upside down: that nobody checked is no good news.
+                    return yield* failedWith({ status: DOWN })(new CheckError("Unknown kind of Globalping check"));
+            }
+        });
+
+        return { config: GlobalpingSettings, check } satisfies MonitorCheck<GlobalpingSettings>;
+    });

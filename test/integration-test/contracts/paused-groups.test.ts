@@ -357,11 +357,14 @@ test("a server start does not start a monitor that a client changes meanwhile", 
     const paused = await addChecked("/paused", null);
     const deleted = await addChecked("/deleted", null);
     expect(await client.request("pauseMonitor", group)).toMatchObject(ok);
+    // Takes no time, unlike the check of a password, during which the start would go on.
+    const token = await client.login();
     client.close();
-    await server.restart();
+    await server.restart(() => {
+        requests = [];
+    });
     client = await server.connect();
-    await client.login();
-    requests = [];
+    expect(await client.request("loginByToken", token)).toMatchObject(ok);
     await edit({ ...checked("/child-new", group), id: child });
     expect(await client.request("resumeMonitor", group)).toMatchObject(ok);
     await edit({ ...checked("/new", null), id: edited });

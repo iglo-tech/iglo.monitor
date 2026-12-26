@@ -189,7 +189,7 @@ const judge = Effect.fnUntraced(function* (
     if (answer.ok !== 1) {
         return yield* failed(new CheckError("MongoDB command failed"));
     }
-    const found = json_path ? yield* attempt(() => evaluateJsonata(json_path, answer)) : answer;
+    const found = json_path ? yield* evaluateJsonata(json_path, answer) : answer;
     if (!found) {
         return yield* failed(new CheckError("Queried value not found."));
     }

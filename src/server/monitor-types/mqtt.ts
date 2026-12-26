@@ -8,7 +8,7 @@ import { evaluateConditions } from "@/server/monitor-conditions/evaluator";
 import { ConditionExpressionGroup } from "@/server/monitor-conditions/expression";
 import { checkFailed } from "@/server/monitor-types/check";
 import type { CheckFailed, MonitorCheck } from "@/server/monitor-types/check";
-import { attempt, withConnection } from "@/server/monitor-types/connection";
+import { withConnection } from "@/server/monitor-types/connection";
 import { pending } from "@/server/monitor-types/pending";
 
 /** The other columns stay, so that the message of an up check hides what is private in them. */
@@ -90,11 +90,16 @@ const receive = (settings: MqttSettings) => {
 
 /** The value of the JSON query in a message. */
 const queryMessage = (path: string | null, text: string) =>
-    attempt<unknown>(() => {
-        const parsed: unknown = JSON.parse(text);
+    Effect.try({
+        try: () => {
+            const parsed: unknown = JSON.parse(text);
+            return parsed;
+        },
+        catch: checkFailed,
+    }).pipe(
         // The library refuses an empty setting itself.
-        return evaluateJsonata((path ?? undefined) as string, parsed);
-    });
+        Effect.flatMap((parsed) => evaluateJsonata((path ?? undefined) as string, parsed))
+    );
 
 /** Whether the message is right. Fails if it is not, and returns what an up monitor shows. */
 const judge = Effect.fnUntraced(function* (
