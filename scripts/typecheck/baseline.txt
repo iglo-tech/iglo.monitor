@@ -1,9 +1,3 @@
-config/playwright.config.ts	0	nocheck
-config/vite.config.ts	0	nocheck
-scripts/admin/remove-2fa.ts	2
-scripts/admin/reset-password.ts	3
-scripts/benchmark/startup-memory.ts	34
-scripts/dev/simple-dns-server.ts	1
 src/components/APIKeyDialog.vue	24
 src/components/ActionInput.vue	1
 src/components/ActionSelect.vue	5
@@ -124,7 +118,6 @@ src/server/docker.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
 src/server/monitor-types/monitor-type.ts	0	nocheck
 src/server/monitor-types/real-browser-monitor-type.ts	0	nocheck
-src/server/process-helper.ts	0	nocheck
 src/server/server.ts	0	nocheck
 src/server/shared-helpers.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck

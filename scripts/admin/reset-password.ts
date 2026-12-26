@@ -5,6 +5,7 @@ import passwordHash from "@/server/password-hash";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
 import { parseArgs } from "@/server/args";
+import { errorMessage } from "@/server/services/error-message";
 import { makeDatabaseRuntime } from "./database";
 
 const args = parseArgs(process.argv);
@@ -17,7 +18,7 @@ const PASSWORD_STRENGTH_LEVELS = [
     { value: "Strong", minDiversity: 4, minLength: 10 },
 ];
 
-function passwordStrength(password) {
+function passwordStrength(password: string) {
     let diversity = 0;
     for (const pattern of PASSWORD_DIVERSITY_PATTERNS) {
         if (pattern.test(password)) {
@@ -108,7 +109,7 @@ const main = async () => {
             console.log("Password reset successfully.");
         }
     } catch (e) {
-        console.error("Error: " + e.message);
+        console.error("Error: " + errorMessage(e));
         process.exitCode = 1;
     }
 
@@ -121,12 +122,8 @@ const main = async () => {
     }
 };
 
-/**
- * Ask question of user
- * @param {string} question Question to ask
- * @returns {Promise<string>} Users response
- */
-function question(question) {
+/** Asks the user a question and returns the answer. */
+function question(question: string) {
     return new Promise<string>((resolve) => {
         rl.question(question, (answer) => {
             resolve(answer);

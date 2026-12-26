@@ -1,4 +1,3 @@
-// @ts-nocheck
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
@@ -21,7 +20,6 @@ export default defineConfig({
     testDir: "../test/e2e/specs",
     outputDir: path.join(outputRoot, "playwright-test-results"),
     fullyParallel: false,
-    locale: "en-US",
 
     // Fail the build on CI if you accidentally left test.only in the source code.
     forbidOnly: !!process.env.CI,
@@ -49,6 +47,7 @@ export default defineConfig({
     use: {
         // Base URL to use in actions like `await page.goto('/')`.
         baseURL: url,
+        locale: "en-US",
 
         actionTimeout: 30_000,
         navigationTimeout: 30_000,

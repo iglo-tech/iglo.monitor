@@ -80,11 +80,7 @@
     },
     "no-unused-vars": {
         "reason": "temporary: unused parameters and catch bindings in files the rewrites replace",
-        "files": [
-            "src/server/iglo-monitor-server.ts",
-            "src/server/process-helper.ts",
-            "test/backend-test/monitors/websocket.test.ts"
-        ]
+        "files": ["src/server/iglo-monitor-server.ts", "test/backend-test/monitors/websocket.test.ts"]
     },
     "no-useless-assignment": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
@@ -239,15 +235,11 @@
     "typescript/no-unsafe-argument": {
         "reason": "temporary: `any` flows through files still on @ts-nocheck or untyped contracts; the rewrite of each file types them (#110-#119)",
         "files": [
-            "config/vite.config.ts",
-            "scripts/admin/remove-2fa.ts",
-            "scripts/admin/reset-password.ts",
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/process-helper.ts",
             "src/server/server.ts",
             "src/server/shared-helpers.ts",
             "src/server/tls-cert.ts"
@@ -256,7 +248,6 @@
     "typescript/no-unsafe-assignment": {
         "reason": "temporary: `any` flows through files still on @ts-nocheck or untyped contracts; the rewrite of each file types them (#110-#119)",
         "files": [
-            "config/vite.config.ts",
             "scripts/benchmark/probes/minimal-bun-serve.ts",
             "scripts/benchmark/probes/minimal-bun.ts",
             "scripts/benchmark/startup-memory.ts",
@@ -268,7 +259,6 @@
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/monitor-types/tcp.ts",
             "src/server/monitor-types/websocket-upgrade.ts",
-            "src/server/process-helper.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/tls-cert.ts",
@@ -278,15 +268,12 @@
     "typescript/no-unsafe-call": {
         "reason": "temporary: `any` flows through files still on @ts-nocheck or untyped contracts; the rewrite of each file types them (#110-#119)",
         "files": [
-            "config/vite.config.ts",
             "scripts/benchmark/probes/minimal-bun-serve.ts",
             "scripts/benchmark/probes/minimal-bun.ts",
-            "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/monitor-types/tcp.ts",
-            "src/server/process-helper.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/tls-cert.ts",
@@ -309,16 +296,12 @@
     "typescript/no-unsafe-member-access": {
         "reason": "temporary: `any` flows through files still on @ts-nocheck or untyped contracts; the rewrite of each file types them (#110-#119)",
         "files": [
-            "config/vite.config.ts",
-            "scripts/admin/remove-2fa.ts",
-            "scripts/admin/reset-password.ts",
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/monitor-types/tcp.ts",
-            "src/server/process-helper.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/tls-cert.ts",
@@ -331,7 +314,6 @@
             "scripts/benchmark/startup-memory.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/process-helper.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/tls-cert.ts",
             "test/backend-test/compiled-loader-smoke.ts",
@@ -389,7 +371,6 @@
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-http.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/process-helper.ts",
             "src/server/server.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/http-client.test.ts"
@@ -512,8 +493,7 @@
             "src/components/notifications/GoogleSheets.vue",
             "src/pages/Details.vue",
             "src/pages/EditMonitor.vue",
-            "src/server/iglo-monitor-server.ts",
-            "src/server/process-helper.ts"
+            "src/server/iglo-monitor-server.ts"
         ]
     },
     "unicorn/prefer-single-call": {
