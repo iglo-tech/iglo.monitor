@@ -10,6 +10,7 @@ src/server/app-runtime.ts
 src/server/jobs/clear-old-data.ts
 src/server/listener-tls.ts
 src/server/args.ts
+src/server/assets
 src/server/app-paths.ts
 src/server/runtime-flags.ts
 src/server/logger.ts
@@ -39,12 +40,15 @@ src/server/monitor-config.ts
 src/server/monitor-json.ts
 src/server/monitor-record.ts
 src/server/monitor-fields.ts
+src/server/monitor-edit.ts
+src/server/monitor-json-settings.ts
 src/server/auth.ts
 src/server/rate-limiter.ts
 src/server/totp.ts
 src/server/status-change.ts
 src/server/stored-time.ts
 src/server/notification-provider-registry.ts
+src/server/http-error-url.ts
 src/server/http-client.ts
 src/server/notification.ts
 src/server/bun-response.ts
@@ -123,6 +127,7 @@ src/server/monitor-types/pending.ts
 src/server/monitor-types/dns.ts
 src/server/monitor-types/snmp.ts
 src/server/monitor-types/radius.ts
+src/server/radius-attrs.ts
 src/server/http-utils.ts
 src/server/monitor-types/gamedig.ts
 src/server/monitor-types/steam.ts

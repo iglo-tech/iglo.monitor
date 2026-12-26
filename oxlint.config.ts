@@ -89,6 +89,8 @@ export default defineConfig({
             files: ["src/server/sqlite-store.ts"],
             rules: { "iglo/no-raw-async": "off", "iglo/no-throw": "off" },
         },
+        // Examples that users copy into their own project, which has no Effect.
+        { files: ["src/server/assets/push-examples/**"], rules: { "iglo/no-raw-async": "off" } },
         // The one reader of NODE_ENV, which must stay a literal for the build, and the defaults that child processes
         // inherit. Everything else is in the config service.
         { files: ["src/server/runtime-flags.ts"], rules: { "iglo/no-process-env": "off" } },

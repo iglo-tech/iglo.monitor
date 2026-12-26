@@ -18,7 +18,7 @@ import type { SessionRuntime } from "@/server/socket-session";
 import { describeEdited, sentColumns } from "@/server/monitor-edit";
 import { decodeMonitorEdit, decodeNewMonitor, SentMonitor } from "@/server/monitor-fields";
 import type { MonitorEdit, NewMonitor } from "@/server/monitor-fields";
-import { checkJsonSettings } from "@/server/monitor-json-settings";
+import { findUnsavableSetting } from "@/server/monitor-json-settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { DomainExpiry, DomainUnsupported } from "@/server/services/domain-expiry";
 import { logModule } from "@/server/services/logging";
@@ -35,6 +35,11 @@ function isNodeUrl(value: unknown): boolean {
 }
 
 const refuse = (message: string) => Effect.fail(new RequestRefused({ message }));
+
+function checkJsonSettings(...saved: Parameters<typeof findUnsavableSetting>) {
+    const problem = findUnsavableSetting(...saved);
+    return problem === null ? Effect.void : refuse(problem);
+}
 
 function checkUrls(monitor: { type: string; url?: unknown; rabbitmqNodes?: unknown }) {
     if (HTTP_URL_MONITOR_TYPES.has(monitor.type) && !(typeof monitor.url === "string" && parseHttpUrl(monitor.url))) {
@@ -118,7 +123,7 @@ export function monitorSocketHandler(
             ...(active !== undefined && { active }),
             user_id: userID,
         };
-        yield* legacyRequest(() => checkJsonSettings(row, monitor, null));
+        yield* checkJsonSettings(row, monitor, null);
         const numbers = yield* checkSettings(row);
 
         const monitorID = yield* repository.add({ ...row, ...numbers }, references, userID);
@@ -147,7 +152,7 @@ export function monitorSocketHandler(
         yield* checkUrls(edited);
         yield* repository.check(edited, userID, monitorID);
         yield* checkProxy(userID, edited);
-        yield* legacyRequest(() => checkJsonSettings(row, monitor, previous));
+        yield* checkJsonSettings(row, monitor, previous);
         const numbers = yield* checkSettings(row);
 
         yield* repository.edit({ id: monitorID, monitor: { ...row, ...numbers }, previous, sent }, edited, userID);
