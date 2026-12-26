@@ -83,17 +83,31 @@ const runs = async () => {
     return read();
 };
 
-const readRuns = () =>
-    fs.readFileSync(path.join(directory, "runs"), { encoding: "utf8", flag: "a+" }).trim().split("\n");
+const readLines = (name: string) =>
+    fs.readFileSync(path.join(directory, name), { encoding: "utf8", flag: "a+" }).trim().split("\n");
+const readRuns = () => readLines("runs");
 
-/** The lines that the script has written to `runs`, once there are so many. */
-async function waitForRuns(count: number) {
+async function waitUntil(isReached: () => boolean) {
     const deadline = performance.now() + 5000;
-    while (readRuns().length < count || readRuns()[0] === "") {
+    while (!isReached()) {
         expect(performance.now()).toBeLessThan(deadline);
         await Bun.sleep(5);
     }
-    return readRuns();
+}
+
+/** The lines that the script has written to a file, once there are so many. */
+async function waitForLines(name: string, count: number) {
+    await waitUntil(() => readLines(name).length >= count && readLines(name)[0] !== "");
+    return readLines(name);
+}
+const waitForRuns = (count: number) => waitForLines("runs", count);
+
+const isAlive = (pid: number) => fs.existsSync(`/proc/${pid}`);
+
+/** Waits for the end of a process, and then leaves the server time for a message that it must not send. */
+async function waitForSilentEnd(pid: number) {
+    await waitUntil(() => !isAlive(pid));
+    await Bun.sleep(300);
 }
 
 test.each([
@@ -181,7 +195,7 @@ test.each([
 
 test("a second start is refused until a stop, and the end of the old process says nothing about the new one", async () => {
     const { run, events, waitFor } = makeTunnel(
-        "trap 'sleep 0.2; exit 0' INT; echo ready >&2; while :; do sleep 0.05; done"
+        `trap 'sleep 0.2; exit 0' INT; echo $$ >> "$(dirname "$0")/runs"; echo ready >&2; while :; do sleep 0.05; done`
     );
     await run((tunnel) => tunnel.start("token-1"));
     await waitFor("cloudflared_errorMessage", "ready\n");
@@ -190,7 +204,7 @@ test("a second start is refused until a stop, and the end of the old process say
 
     await run(({ stop }) => stop);
     await run((tunnel) => tunnel.start("token-3"));
-    await Bun.sleep(500);
+    await waitForSilentEnd(Number(readRuns()[0]));
     expect(await run(({ isRunning }) => isRunning)).toBe(true);
     await run(({ stop }) => stop);
     await waitFor("cloudflared_message", "Stopped cloudflared");
@@ -229,7 +243,6 @@ test("the token is left out of the output of the server", async () => {
 });
 
 const stubborn = `trap '' INT; echo $$ >> "$(dirname "$0")/runs"; while :; do sleep 0.05; done`;
-const isAlive = (pid: number) => fs.existsSync(`/proc/${pid}`);
 
 test("no process outlives the server, also one that ignores its stop", async () => {
     const { run, waitFor, dispose } = makeTunnel(stubborn);
@@ -245,20 +258,23 @@ test("no process outlives the server, also one that ignores its stop", async () 
 });
 
 test("nothing is started while the server ends the tunnel", async () => {
-    const { run, dispose } = makeTunnel(stubborn);
+    const { run, dispose } = makeTunnel(
+        `cd "$(dirname "$0")"; trap 'echo stop >> stops' INT; echo $$ >> runs; while :; do sleep 0.05; done`
+    );
     const tunnel = await run(Effect.succeed);
     await run(({ start }) => start("token-1"));
     await waitForRuns(1);
     await run(({ stop }) => stop);
+    await waitForLines("stops", 1);
     const end = dispose();
-    await Bun.sleep(100);
+    await waitForLines("stops", 2);
     await Effect.runPromise(tunnel.start("token-2"));
     await end;
     expect(readRuns()).toHaveLength(1);
 });
 
 test("the late end of an old process does not say that a newer one has ended", async () => {
-    const { run, events } = makeTunnel(stubborn);
+    const { run, events, waitFor } = makeTunnel(stubborn);
     await run((tunnel) => tunnel.start("token-1"));
     await waitForRuns(1);
     await run(({ stop }) => stop);
@@ -268,9 +284,9 @@ test("the late end of an old process does not say that a newer one has ended", a
     const ends = () => events.filter(([, value]) => value === "Stopped cloudflared").length;
 
     process.kill(Number(first), "SIGKILL");
-    await Bun.sleep(300);
+    await waitForSilentEnd(Number(first));
     expect([ends(), await run(({ isRunning }) => isRunning)]).toEqual([0, true]);
     process.kill(Number(second), "SIGKILL");
-    await Bun.sleep(300);
+    await waitFor("cloudflared_message", "Stopped cloudflared");
     expect([ends(), await run(({ isRunning }) => isRunning)]).toEqual([1, false]);
 });
