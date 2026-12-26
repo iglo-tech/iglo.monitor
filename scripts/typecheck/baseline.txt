@@ -154,7 +154,6 @@ src/stores/app.ts	0	nocheck
 src/util-frontend.ts	0	nocheck
 src/util/favicon-badge.ts	0	nocheck
 src/util/version-compare.ts	0	nocheck
-test/backend-test/cert-hostname-match.test.ts	0	nocheck
 test/backend-test/check-translations.test.ts	1
 test/backend-test/composition-root.test.ts	0	nocheck
 test/backend-test/db-lifecycle-injection.test.ts	0	nocheck
@@ -172,18 +171,9 @@ test/backend-test/monitors/kafka-producer.test.ts	0	nocheck
 test/backend-test/monitors/steam.test.ts	0	nocheck
 test/backend-test/monitors/tcp.test.ts	0	nocheck
 test/backend-test/monitors/websocket.test.ts	0	nocheck
-test/backend-test/native-utils.test.ts	0	nocheck
-test/backend-test/notification-provider-loading.test.ts	0	nocheck
-test/backend-test/notification-provider-metadata.test.ts	0	nocheck
 test/backend-test/oauth-client-credentials.test.ts	0	nocheck
-test/backend-test/ping-chart.test.ts	0	nocheck
-test/backend-test/proxy-validation.test.ts	0	nocheck
 test/backend-test/real-browser-monitor-lifecycle.test.ts	0	nocheck
 test/backend-test/runtime-registry-callsite.test.ts	0	nocheck
-test/backend-test/schema.test.ts	0	nocheck
-test/backend-test/startup-memory-harness.test.ts	0	nocheck
-test/backend-test/upgrade.test.ts	0	nocheck
-test/backend-test/util.test.ts	0	nocheck
 test/e2e/specs/auth-security.spec.ts	0	nocheck
 test/e2e/specs/domain-expiry-notification.spec.ts	0	nocheck
 test/e2e/specs/example.spec.ts	0	nocheck
@@ -194,7 +184,5 @@ test/e2e/specs/notification-dialog.spec.ts	0	nocheck
 test/e2e/specs/setup-process.once.ts	0	nocheck
 test/e2e/specs/sqlite-snapshot.spec.ts	0	nocheck
 test/e2e/util-test.ts	0	nocheck
-test/integration-test/monitor-null-json-fields.test.ts	0	nocheck
-test/integration-test/notification-provider-binary.test.ts	0	nocheck
 test/manual-test-grpc/simple-grpc-server.ts	2
 test/mock-testdb.ts	1

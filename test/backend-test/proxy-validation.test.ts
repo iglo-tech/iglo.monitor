@@ -1,5 +1,3 @@
-// @ts-nocheck
-
 import { describe, expect, test } from "bun:test";
 
 import { buildProxyFetchOption, validateProxyDefinition } from "@/server/proxy-validation";
@@ -47,7 +45,7 @@ describe("proxy trust-boundary validation", () => {
             expect(() => validateProxyDefinition({ ...validProxy, host })).toThrow(/proxy host/i);
         }
 
-        for (const port of [null, "8080", 0, -1, 1.5, 65536]) {
+        for (const port of [null, "8080", 0, -1, 1.5, 65_536]) {
             expect(() => validateProxyDefinition({ ...validProxy, port })).toThrow(/proxy port/i);
         }
     });
@@ -85,6 +83,9 @@ describe("proxy trust-boundary validation", () => {
         const option = buildProxyFetchOption(
             validateProxyDefinition({ ...validProxy, auth: true, username, password })
         );
+        if (typeof option === "string") {
+            throw new TypeError("Expected the proxy with its headers");
+        }
         const serialized = JSON.stringify(option);
 
         expect(option.url).toBe("http://proxy.example:8080/");

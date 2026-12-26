@@ -1,5 +1,3 @@
-// @ts-nocheck
-
 import { describe, test, expect } from "bun:test";
 import dayjs from "dayjs";
 import { SQL_DATETIME_FORMAT } from "@/constants";
