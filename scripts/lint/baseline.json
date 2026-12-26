@@ -64,7 +64,6 @@
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "test/backend-test/docker/snmp.test.ts",
             "test/backend-test/http-client.test.ts",
-            "test/backend-test/monitor-lifecycle.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
             "test/e2e/specs/sqlite-snapshot.spec.ts"
@@ -72,11 +71,7 @@
     },
     "no-unused-expressions": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": [
-            "src/components/CopyableInput.vue",
-            "test/backend-test/monitor-lifecycle.test.ts",
-            "test/mock-testdb.ts"
-        ]
+        "files": ["src/components/CopyableInput.vue", "test/mock-testdb.ts"]
     },
     "no-unused-vars": {
         "reason": "temporary: unused parameters and catch bindings in files the rewrites replace",
@@ -92,7 +87,6 @@
             "src/components/PingChart.vue",
             "src/components/TagsManager.vue",
             "src/server/tls-cert.ts",
-            "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/docker/monitors/mqtt.test.ts",
             "test/backend-test/monitors/tcp.test.ts"
         ]
@@ -278,7 +272,6 @@
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/tls-cert.ts",
             "test/backend-test/composition-root.test.ts",
-            "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
@@ -314,7 +307,6 @@
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/tls-cert.ts",
             "test/backend-test/compiled-loader-smoke.ts",
-            "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
