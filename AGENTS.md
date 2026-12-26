@@ -14,7 +14,7 @@ iglo.monitor is growing from an uptime monitor into one self-hosted place for **
 
 ## Current Stack
 
-- Backend: Bun 1.5 runtime, native ESM modules (`import`/`export`), Express compatibility routes, and Bun-native HTTP/WebSocket paths. The process runs through an Effect 4 `ManagedRuntime` (`src/server/app-runtime.ts`, `src/server/app-lifecycle.ts`); most modules are not rewritten into Effect yet.
+- Backend: Bun 1.5 runtime, native ESM modules (`import`/`export`), and the HTTP and WebSocket server of Bun (`src/server/http-listener.ts`). The process runs through an Effect 4 `ManagedRuntime` (`src/server/app-runtime.ts`, `src/server/app-lifecycle.ts`); the modules that are not rewritten into Effect yet are listed in #118.
 - Frontend: Vue 3, Vite, Bootstrap-based UI.
 - Database layer: SQLite only through the Bun-native compatibility store; MariaDB/MySQL are not supported as application databases.
 - Package manager today: Bun with `bun.lock`.
@@ -55,7 +55,7 @@ iglo.monitor is growing from an uptime monitor into one self-hosted place for **
 - Production builds use native `bun build --compile --aot`. Keep Bun 1.5.0 for setup and Vite. For reproducible native builds, `scripts/build/build-binary.ts` installs the frozen compiler in `scripts/build/compiler/` and checks its revision. Update the three exact @oven versions, nested lockfile and revision together. Respect the 14-day release-age guard when regenerating that lockfile. Never silently substitute bytecode or a rolling canary.
 - Build production binaries only on Linux, matching the target architecture and libc. Support only x64 and arm64 with glibc and x64 with musl. Cross-compilation fails. The pinned Alpine build environment supplies musl for Linux x64 only. Keep the executable as the sole distribution. Run `bun scripts/build/smoke-aot.ts ./iglo.monitor` after building to assert both a loaded AOT image and a working loopback API. See [measurements and reproduction](docs/perf/bun-aot.md).
 - Gates run locally, in git hooks. CI (`.github/workflows/ci.yml`) runs only after a merge to `main` (and by hand via `workflow_dispatch`); it is a safety net, not the gate. Do not add CI jobs or pull-request triggers to replace a local check.
-- `bunx playwright install-deps chromium` in `ci.yml` downloads about 36 MB of `.deb` files from the runner apt mirror, whose speed varies widely (0 s to about 250 s observed). `ci.yml` caches those files in `~/apt-archives`, keyed by runner image and Playwright version, so a warm run downloads nothing; keep that cache when changing the step. `scripts/verify --full` takes about 160 s. Workflow jobs start with the SHA-pinned `lockyer-labs/github-actions-hacks` step (before checkout, `docker: false`). Do not put main or release runs in a shared `concurrency` group: GitHub replaces a pending run in a shared group even with `cancel-in-progress: false`.
+- `bunx playwright install-deps chromium` in `ci.yml` downloads about 36 MB of `.deb` files from the runner apt mirror, whose speed varies widely (0 s to about 250 s observed). `ci.yml` caches those files in `~/apt-archives`, keyed by runner image and Playwright version, so a warm run downloads nothing; keep that cache when changing the step. `scripts/verify --full` takes about 11 minutes there. Workflow jobs start with the SHA-pinned `lockyer-labs/github-actions-hacks` step (before checkout, `docker: false`). Do not put main or release runs in a shared `concurrency` group: GitHub replaces a pending run in a shared group even with `cancel-in-progress: false`.
 
 ## Verification
 
@@ -64,7 +64,7 @@ iglo.monitor is growing from an uptime monitor into one self-hosted place for **
 ```bash
 scripts/verify --changed        # while iterating: lint, typecheck, and the backend tests affected by changes since origin/main (seconds to a minute); any server change also runs the auth-security and rate-limit tests
 scripts/verify --changed HEAD~1 # same, against another base
-scripts/verify                  # the full gate (same as --full and as CI): about 3 minutes on a busy 6-core host
+scripts/verify                  # the full gate (same as --full and as CI): about 7 minutes on a host with 12 CPU threads
 ```
 
 How it stays fast, and what to keep in mind when you add tests:
@@ -93,7 +93,7 @@ bun run hooks:install
 ```
 
 - **pre-commit** (seconds): formats staged files with `bun fmt`, then lints them with `oxlint`, the lint suppression and Vue directive checks, and `stylelint` and runs `bun run typecheck`.
-- **pre-push** (up to about 3 minutes): runs `scripts/verify --paths` for the paths the push changes: lint, typecheck and its ratchet, frontend build, and backend, end-to-end and compiled-binary tests. A path starts the end-to-end and the compiled-binary tests unless an exception list in `scripts/verify` names it: server-only paths skip the first, frontend-only paths the second, and tooling skips both. Documentation-only pushes skip the app checks. The tree must be clean, because the checks run against it.
+- **pre-push** (up to about 7 minutes): runs `scripts/verify --paths` for the paths the push changes: lint, typecheck and its ratchet, frontend build, and backend, end-to-end and compiled-binary tests. A path starts the end-to-end and the compiled-binary tests unless an exception list in `scripts/verify` names it: server-only paths skip the first, frontend-only paths the second, and tooling skips both. Documentation-only pushes skip the app checks. The tree must be clean, because the checks run against it.
 - `scripts/verify` (or `bun run verify`) runs every check by hand. The [typecheck ratchet and strict rollout](docs/typecheck.md) explains how to lock a rewritten directory and refresh the baseline with `bun run typecheck:ratchet --update`.
 - Never bypass the hooks (`--no-verify`). If a hook fails, fix the cause. If `main` CI fails after a merge, fixing it comes before any other work.
 
