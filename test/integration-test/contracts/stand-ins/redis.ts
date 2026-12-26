@@ -18,9 +18,11 @@ export function redisStandIn(
     password: string,
     refusal = "WRONGPASS invalid username-password pair or user is disabled.",
     /** Without it, a PING gets no answer. */
-    isAnswering = true
+    isAnswering = true,
+    tls?: { key: string; cert: string }
 ) {
     return new StandIn({
+        tls,
         data: (socket, data) => {
             for (const [name = "", ...args] of commands(data)) {
                 if (name.toUpperCase() === "AUTH" && args.at(-1) !== password) {

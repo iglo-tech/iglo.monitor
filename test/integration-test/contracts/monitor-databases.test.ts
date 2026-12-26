@@ -29,6 +29,7 @@ import {
     stopStandIns as stopMysql,
     table as mysqlTable,
 } from "./stand-ins/mysql";
+import { stubCertificate } from "./outbound-stub";
 import { postgresStandIn } from "./stand-ins/postgres";
 import { redisStandIn } from "./stand-ins/redis";
 
@@ -139,6 +140,35 @@ test("postgres: up, and a wrong password", async () => {
     expect(await target.allClosed()).toBe(true);
 });
 
+test("redis: a certificate is checked unless the monitor ignores it", async () => {
+    using target = redisStandIn(password, undefined, true, stubCertificate);
+    const databaseConnectionString = `rediss://:${password}@127.0.0.1:${target.port}`;
+    const refused = await check({ type: "redis", databaseConnectionString });
+    expect(refused.status).toBe(DOWN);
+    expect(refused.msg).toMatch(/certificate/i);
+    expect(await check({ type: "redis", databaseConnectionString, ignoreTls: true })).toEqual({
+        status: UP,
+        msg: "PONG",
+    });
+});
+
+test("postgres: the address decides about TLS", async () => {
+    using target = postgresStandIn(password);
+    const statusWith = async (ssl: boolean) => {
+        const databaseConnectionString = `postgres://user:${password}@127.0.0.1:${target.port}/shop?ssl=${ssl}`;
+        return (await check({ type: "postgres", databaseConnectionString })).status;
+    };
+    expect(await statusWith(false)).toBe(UP);
+    // The server has no TLS.
+    expect(await statusWith(true)).toBe(DOWN);
+});
+
+test("mongodb: an answer that is not ok is down", async () => {
+    const { port } = await startMongo({ reply: { ok: 2 } });
+    const databaseConnectionString = `mongodb://127.0.0.1:${port}/shop`;
+    expect((await check({ type: "mongodb", databaseConnectionString })).status).toBe(DOWN);
+});
+
 test("redis: up, and a wrong password", async () => {
     using target = redisStandIn(password);
     const values = (secret: string) => ({
@@ -225,6 +255,74 @@ test("sqlserver: up, and a refused login", async () => {
     const refused = await check(mssqlAt(closed.address));
     expect(refused.status).toBe(DOWN);
     expect(refused.msg).toMatchSnapshot();
+});
+
+test("mysql, sqlserver: send the query of the monitor, or one of their own", async () => {
+    for (const [databaseQuery, sent] of [
+        ["SELECT 2", "SELECT 2"],
+        ["", "SELECT 1"],
+        ["  ", "SELECT 1"],
+        [null, "SELECT 1"],
+    ] as const) {
+        const mysql = startMysql(() => [ok]);
+        const mssql = startMssql();
+        expect((await check({ ...mysqlAt(mysql.address), databaseQuery })).status).toBe(UP);
+        expect((await check({ ...mssqlAt(mssql.address), databaseQuery })).status).toBe(UP);
+        expect(await eventually(() => mysql.received.length > 2)).toBe(true);
+        const [, query, goodbye] = mysql.received;
+        expect(query?.toString()).toEndWith(sent);
+        expect(goodbye).toEqual(Buffer.from([1]));
+        expect(mssql.received.at(-1)?.body.toString("utf16le")).toEndWith(sent);
+    }
+});
+
+test("mysql, sqlserver: silent after the login is down at the timeout, and the connection is closed", async () => {
+    const mysql = startMysql(() => [ok], { result: [] });
+    const mssql = startMssql({ silence: "query" });
+    for (const values of [mysqlAt(mysql.address), mssqlAt(mssql.address)]) {
+        for (const conditions of [[], [expression("equals", "1")]]) {
+            const { status, msg } = await within(4, () => check({ ...values, conditions, timeout: 1 }));
+            expect(status).toBe(DOWN);
+            expect(withoutTime(msg)).toMatchSnapshot(values.type);
+        }
+    }
+    expect(await eventually(() => mysql.openConnections() + mssql.openConnections() === 0)).toBe(true);
+});
+
+test("mysql: a check that ends at the timeout does not wait for a goodbye", async () => {
+    const { address } = startMysql(() => [ok], { result: [] });
+    const { status, ping } = await checkBeat(client, { ...mysqlAt(address), timeout: 2 });
+    expect(status).toBe(DOWN);
+    expect(ping).toBeWithin(1900, 2900);
+});
+
+test("sqlserver: the query gets the time that the login has left", async () => {
+    const { address } = startMssql({ silence: "query", loginDelay: 300 });
+    const { status, msg } = await check({ ...mssqlAt(address), timeout: 2 });
+    expect(status).toBe(DOWN);
+    const [, limit] = /Request failed to complete in (\d+)ms/.exec(msg) ?? [];
+    expect(Number(limit)).toBeWithin(1, 1750);
+});
+
+test("sqlserver: a server that freezes after the login is down one second after the timeout at the latest", async () => {
+    const frozen = startMssql({ silence: "frozen" });
+    const { status, msg } = await within(4, () => check({ ...mssqlAt(frozen.address), timeout: 1 }));
+    expect(status).toBe(DOWN);
+    expect(msg).toBe("Database connection/query failed: MSSQL monitor timed out");
+    expect(await eventually(() => frozen.openConnections() === 0)).toBe(true);
+});
+
+test("sqlserver: a piece of a password without quotes is not taken for the server, the user or the database", async () => {
+    const target = startMssql();
+    for (const option of ["Server", "Data Source", "User Id", "Database"]) {
+        const databaseConnectionString =
+            `Server=${target.address};Database=shop;User Id=user;` +
+            `Password=${password};${option}=${wrongPassword};Encrypt=false`;
+        const { status, msg } = await check({ type: "sqlserver", databaseConnectionString });
+        expect(status).toBe(DOWN);
+        expect(msg).toContain("more than once. A value with a semicolon in it, such as a password, must be in quotes.");
+    }
+    expect(target.received).toEqual([]);
 });
 
 test("mongodb: up, and a refused login", async () => {
@@ -332,6 +430,13 @@ describe.each(tables)("%s with conditions", (_type, answering) => {
         expect(result.msg).toMatchSnapshot();
     });
 
+    test("entries of an unknown type are ignored, and with no others there are no conditions", async () => {
+        const unknown = { type: "future" };
+        const values = answering(["value"], ["shop-42"]);
+        expect(await check({ ...values, conditions: [unknown] })).toEqual({ status: UP, msg: "Rows: 1" });
+        expect(await check({ ...values, conditions: [unknown, expression("equals", "shop")] })).toEqual(notMet);
+    });
+
     test.each<[string, Array<string>, Array<Array<string>>]>([
         ["no row", ["value"], []],
         ["two rows", ["value"], [["1"], ["2"]]],
@@ -408,6 +513,27 @@ const repeating: Array<[string, (secret: string, opened: DisposableStack) => num
     ["redis", (secret, opened) => opened.use(redisStandIn("", `ERR No access with ${secret}`)).port],
     ["oracledb", refusedPort],
 ];
+
+test.each(repeating)("%s: a secret that is left from another type is not shown", async (type, start) => {
+    using opened = new DisposableStack();
+    const secrets = ["left-bearer-1", "left-push-2", "left-mqtt-3", "left-oauth-4", "left-header-5", "left-radius-6"];
+    const [bearer_token, pushToken, mqttPassword, oauth_client_secret, header, radiusSecret] = secrets;
+    const leftovers = {
+        bearer_token,
+        pushToken,
+        mqttPassword,
+        oauth_client_secret,
+        radiusSecret,
+        headers: JSON.stringify({ Authorization: header }),
+    };
+    for (const secret of secrets) {
+        const port = await start(secret, opened);
+        const settings = new Map(databases).get(type)?.(port, password);
+        const result = await checkOnce(client, { type, ...settings, ...leftovers, timeout: 5 });
+        expect(result.status).toBe(DOWN);
+        expectNoSecret(server, result, secrets);
+    }
+});
 
 test.each(repeating)("%s: a password with special characters is not shown", async (type, start) => {
     using opened = new DisposableStack();
