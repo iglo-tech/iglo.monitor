@@ -1,0 +1,263 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`smtp STARTTLS is required and not offered 1`] = `
+{
+  "msg": "SMTP connection doesn't verify: Error: error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`smtp STARTTLS is refused 1`] = `
+{
+  "msg": "SMTP connection doesn't verify: Error: Error upgrading connection with STARTTLS: 454 TLS not available",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`smtp an offered STARTTLS fails without the setting 1`] = `
+{
+  "msg": "SMTP connection doesn't verify: Error: Error upgrading connection with STARTTLS: 454 no",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`smtp the server refuses every greeting 1`] = `
+{
+  "msg": "SMTP connection doesn't verify: Error: Invalid HELO. response=550 go away: 550 go away",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`smtp the server wants a login 1`] = `
+{
+  "msg": "SMTP connection verifies successfully",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`smtp the answer has a password of an earlier type 1`] = `
+{
+  "msg": "SMTP connection doesn't verify: Error: Connection to monitored.test failed (EPROTOCOL)",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`smtp a server that says nothing after its greeting is down in time, and the connection is closed 1`] = `"SMTP connection doesn't verify: Error: Timeout"`;
+
+exports[`rabbitmq the reason of every node is shown 1`] = `"All 3 nodes failed because Node 1: ECONNREFUSED: Unable to connect. Is the computer able to access the url?; Node 2: memory alarm; Node 3: Invalid URL"`;
+
+exports[`rabbitmq a failure of the server 1`] = `"All 1 nodes failed because Node 1: Request failed with status code 500"`;
+
+exports[`rabbitmq a page that is not there 1`] = `"All 1 nodes failed because Node 1: Request failed with status code 404"`;
+
+exports[`rabbitmq success without the right code 1`] = `"All 1 nodes failed because Node 1: Request failed with status code 204"`;
+
+exports[`rabbitmq an alarm without a reason 1`] = `"All 1 nodes failed because Node 1: "`;
+
+exports[`rabbitmq an alarm that is not JSON 1`] = `"All 1 nodes failed because Node 1: "`;
+
+exports[`rabbitmq an alarm without an answer 1`] = `"All 1 nodes failed because Node 1: <internal error>"`;
+
+exports[`rabbitmq an alarm with the password in its reason 1`] = `"All 1 nodes failed because Node 1: Connection to 127.0.0.1:<port> failed (HTTP 503)"`;
+
+exports[`rabbitmq a redirect to a port that is closed 1`] = `"All 1 nodes failed because Node 1: ECONNREFUSED: Unable to connect. Is the computer able to access the url?"`;
+
+exports[`rabbitmq a reason with a password of an earlier type is not shown 1`] = `"All 1 nodes failed because Node 1: Connection to 127.0.0.1:<port> failed (HTTP 503)"`;
+
+exports[`grpc-keyword the keyword is found 1`] = `
+{
+  "msg": "{"message":"open today"}, keyword [open] is found",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`grpc-keyword the keyword is missing 1`] = `
+{
+  "msg": "keyword [closed] is not in [{"message":"open today"}]",
+  "ping": true,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword inverted, and the keyword is found 1`] = `
+{
+  "msg": "keyword [open] is present in [{"message":"open today"}]",
+  "ping": true,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword inverted, and the keyword is missing 1`] = `
+{
+  "msg": "{"message":"open today"}, keyword [closed] not found",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`grpc-keyword a long answer without the keyword 1`] = `
+{
+  "msg": "keyword [closed] is not in [{"message":"open open open open open open open ...]",
+  "ping": true,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword a long answer with the keyword 1`] = `
+{
+  "msg": "{"message":"open open open open open open open open open open open open open open open open open open open open "}, keyword [open] is found",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`grpc-keyword the server fails 1`] = `
+{
+  "msg": "13 INTERNAL: The shop is broken",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword the server fails, inverted 1`] = `
+{
+  "msg": "13 INTERNAL: The shop is broken",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword the server cancels 1`] = `
+{
+  "msg": "1 is considered OK because The order is cancelled, keyword [cancelled] is found",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`grpc-keyword the server cancels, without the keyword 1`] = `
+{
+  "msg": "keyword [open] is not in [1 is considered OK because The order is cancelled]",
+  "ping": true,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword the answer has a password of an earlier type 1`] = `
+{
+  "msg": "[hidden], keyword [open] is found",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`grpc-keyword the answer has a password of an earlier type and no keyword 1`] = `
+{
+  "msg": "keyword [open] is not in [[hidden]]",
+  "ping": true,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword a field that the message does not have 1`] = `
+{
+  "msg": "2 UNKNOWN: Unknown error",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword a body that is not JSON 1`] = `
+{
+  "msg": "JSON Parse error: Expected '}'",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword a file that is not protobuf 1`] = `
+{
+  "msg": "illegal token 'open' (line 1)",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword a service that is not in the file 1`] = `
+{
+  "msg": "no such Service 'test.Other' in Root",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword a service that the server does not have 1`] = `
+{
+  "msg": "12 UNIMPLEMENTED: The server does not implement the method /test.Other/Echo",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword TLS with a server that has none 1`] = `
+{
+  "msg": "14 UNAVAILABLE: No connection established. Last error: Error: error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER. Resolution note: ",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword no stored keyword 1`] = `
+{
+  "msg": "keyword [null] is not in [{"message":"open today"}]",
+  "ping": true,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword no stored body 1`] = `
+{
+  "msg": "JSON Parse error: Unexpected identifier",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword no stored method 1`] = `
+{
+  "msg": "The service has no method undefined",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword no stored service 1`] = `
+{
+  "msg": "<internal error>",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword no stored file 1`] = `
+{
+  "msg": "<internal error>",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`grpc-keyword no stored address 1`] = `
+{
+  "msg": "Channel target must be a string",
+  "ping": false,
+  "status": 0,
+}
+`;

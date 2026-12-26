@@ -4,7 +4,10 @@ import { stubCertificate } from "./outbound-stub";
 import type { Client, Fields } from "./harness";
 import { StandIn, eventually, within } from "./monitor-checks";
 import { monitorPayload } from "./payloads";
+import { grpcServer, proto } from "./stand-ins/grpc";
+import { kafkaStandIn } from "./stand-ins/kafka";
 import { sockets, startServer as startMongo, stopStandIns as stopMongo } from "./stand-ins/mongodb";
+import { mqttBroker } from "./stand-ins/mqtt";
 
 setDefaultTimeout(60_000);
 afterAll(stopMongo);
@@ -154,6 +157,100 @@ test.concurrent("a pause does not wait for a check that cannot be ended, and its
         await Bun.sleep(4000);
         expect(await target.allClosed(5000)).toBe(true);
         expectNoResult(server);
+    });
+});
+
+const local = { hostname: "127.0.0.1" };
+const messaging: Array<[string, (port: number) => Fields]> = [
+    ["smtp", (port) => ({ ...local, port, smtpSecurity: "nostarttls" })],
+    ["rabbitmq", (port) => ({ rabbitmqNodes: [`http://127.0.0.1:${port}`] })],
+    [
+        "grpc-keyword",
+        (port) => ({
+            grpcUrl: `127.0.0.1:${port}`,
+            grpcProtobuf: proto,
+            grpcServiceName: "test.Shop",
+            grpcMethod: "echo",
+            grpcBody: '{"message":"mute"}',
+            keyword: "open",
+        }),
+    ],
+    ["mqtt", (port) => ({ ...local, port, mqttTopic: "silent", mqttSuccessMessage: "open" })],
+    [
+        "kafka-producer",
+        (port) => ({
+            kafkaProducerBrokers: [`127.0.0.1:${port}`],
+            kafkaProducerTopic: "shop",
+            kafkaProducerMessage: "hello",
+        }),
+    ],
+];
+
+/** Pauses the monitor of a check that has begun to wait. The connections of a check end at its timeout at the latest. */
+async function pauseWaiting(client: Client, values: Fields, waits: () => boolean, allClosed: () => Promise<boolean>) {
+    const { id } = await add(client, { ...values, timeout: 4 });
+    await until(waits, `the check of ${String(values.type)}`);
+    expect(record(await within(2, () => client.request("pauseMonitor", id))).ok).toBe(true);
+    expect([values.type, await allClosed()]).toEqual([values.type, true]);
+}
+
+test.concurrent("a pause does not wait for a messaging server that says nothing", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        await Promise.all(
+            messaging.map(async ([type, settings]) => {
+                using target = new StandIn();
+                const isAsked = () => target.accepted > 0;
+                await pauseWaiting(client, { type, ...settings(target.port) }, isAsked, () => target.allClosed(8000));
+                expect([type, target.accepted]).toEqual([type, 1]);
+            })
+        );
+        expectNoResult(server);
+    });
+});
+
+test.concurrent("a pause does not wait for a messaging server that stops answering", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        let greeted = 0;
+        let begun = 0;
+        using mail = new StandIn({
+            open: (socket) => void socket.write("220 mail.test ESMTP\r\n"),
+            data: () => void greeted++,
+        });
+        // The head of an answer, without the rest.
+        using rabbit = new StandIn({
+            data: (socket) => {
+                socket.write("HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{");
+                begun++;
+            },
+        });
+        const grpc = await grpcServer();
+        let isMuted = false;
+        void grpc.muted.then(() => (isMuted = true));
+        using mqtt = await mqttBroker({});
+        using kafka = kafkaStandIn({ mutedAt: "produce" });
+        const waiting = new Map<string, [number, () => boolean, () => Promise<boolean>]>([
+            ["smtp", [mail.port, () => greeted > 0, () => mail.allClosed(8000)]],
+            ["rabbitmq", [rabbit.port, () => begun > 0, () => rabbit.allClosed(8000)]],
+            ["grpc-keyword", [grpc.port, () => isMuted, () => grpc.allClosed(8000)]],
+            ["mqtt", [mqtt.port, () => mqtt.subscribed.length > 0, () => mqtt.allClosed(8000)]],
+            ["kafka-producer", [kafka.port, () => kafka.requests.includes("produce"), () => kafka.allClosed(8000)]],
+        ]);
+        try {
+            await Promise.all(
+                messaging.map(async ([type, settings]) => {
+                    const [port, waits, allClosed] = waiting.get(type) ?? [];
+                    if (port === undefined || waits === undefined || allClosed === undefined) {
+                        throw new Error(`There is no server for ${type}`);
+                    }
+                    await pauseWaiting(client, { type, ...settings(port) }, waits, allClosed);
+                })
+            );
+            expectNoResult(server);
+        } finally {
+            grpc.stop();
+        }
     });
 });
 
