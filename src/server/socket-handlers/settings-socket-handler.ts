@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 
 import { changePassword, checkSameLogin, confirmPassword } from "@/server/auth";
 import type { createVersionChecker } from "@/server/check-version";
-import { sendInfo } from "@/server/client";
+import { sendInfo, sendMaintenanceList } from "@/server/client";
 import type { ServerInfo } from "@/server/client";
 import { readForm } from "@/server/client-form";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
@@ -14,6 +14,7 @@ import type { SessionRepository } from "@/server/repositories/sessions";
 import type { AuthLimits, ClientLogin } from "@/server/services/auth-limits";
 import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
+import type { Maintenances } from "@/server/services/maintenances";
 import { SettingsSaves } from "@/server/services/settings-saves";
 import type { Sqlite } from "@/server/services/sqlite";
 import type { Settings } from "@/server/settings";
@@ -47,7 +48,8 @@ const incorrectPassword = "Incorrect current password";
 /** The settings of the server, and the password of an account. */
 export function settingsSocketHandler(
     socket: SettingsSocket,
-    runtime: SessionRuntime<AccountRepository | AuthLimits | SessionRepository | SettingsSaves | Sqlite>,
+    runtime: SessionRuntime<AccountRepository | AuthLimits | Maintenances | SessionRepository | SettingsSaves | Sqlite>,
+    io: Parameters<typeof sendMaintenanceList>[0],
     server: SettingsServer,
     settings: Settings,
     versionChecker: ReturnType<typeof createVersionChecker>
@@ -218,10 +220,14 @@ export function settingsSocketHandler(
             event: "setSettings",
             args: SettingsArguments,
             answer: () => ({ ok: true, msg: "Saved.", msgi18n: true }),
-            afterReply: Effect.fnUntraced(function* (userID, _args, { hasMaintenanceList }) {
+            afterReply: Effect.fnUntraced(function* (
+                userID: number,
+                _args: unknown,
+                { hasMaintenanceList }: { readonly hasMaintenanceList: boolean }
+            ) {
                 yield* sendInfo(server, settings, versionChecker, socket);
                 if (!hasMaintenanceList) {
-                    yield* legacyRequest(() => server.sendMaintenanceList({ userID }));
+                    yield* sendMaintenanceList(io, userID);
                 }
             }),
         },
