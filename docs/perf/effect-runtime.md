@@ -75,6 +75,45 @@ finished rewrite against them, with `52750c2d` as the base, a control in the sam
   host the control alone differed by +0.9 ms at p95. A failed lag result on a loaded host means "measure
   again", not that the limit is exceeded.
 
+### Interim state on 2026-12-26
+
+After is `f0165622`, which has the same files as `c7243ddd` on `main`: the first parts of #112 to #116 and #119. Measured
+with the method below. Growth is the median of the paired differences with its 95% interval.
+
+| Metric (median)               | Base     | After     | Growth                     | Control                 | Limit   |
+| ----------------------------- | -------- | --------- | -------------------------- | ----------------------- | ------- |
+| Anonymous memory, idle        | 8.46 MiB | 10.40 MiB | +1.95 MiB (+1.91 to +2.02) | 0.00 MiB                | +4 MiB  |
+| Anonymous memory, 50 monitors | 15.6 MiB | 17.6 MiB  | +1.9 MiB (+1.7 to +4.4)    | +0.1 MiB (−0.2 to +1.9) | +6 MiB  |
+| Idle RSS                      | 54.6 MiB | 62.6 MiB  | +8.0 MiB (+7.7 to +8.0)    | 0.0 MiB                 | +12 MiB |
+| CPU for 30 s with 50 monitors | 880 ms   | 910 ms    | +15 ms (0 to +50), 1.7%    | 0 ms (−10 to +20)       | +10%    |
+| Scheduler lag, p95            | 0.89 ms  | 0.92 ms   | +0.03 ms (−0.01 to +0.07)  | −0.01 ms                | +2 ms   |
+| Ready                         | 43 ms    | 50 ms     | +7 ms (+5 to +9)           | 0 ms (−4 to +2)         | +50 ms  |
+| Executable                    | 222.3 MB | 218.9 MB  | −3.4 MB                    | 0                       | +5%     |
+
+**Compare only the growth over the base from the same run with a limit, never a total.** The base itself needs 8.46 MiB
+here, not the 6.5 MiB of the table above. The same machine measured both values, three days apart, and the cause is not
+known. In a separate run, whose raw data is not kept, a second machine gave 6.3 MiB for the base and almost the same
+growth, +1.9 MiB. A total of 10.4 MiB is therefore not "close to 6.5 + 4".
+
+Idle anonymous memory after each step, in the same run:
+
+| `main` at                                        | Growth over the base |
+| ------------------------------------------------ | -------------------- |
+| `885cb8b6`: the Effect runtime (#108)            | +1.12 MiB            |
+| `fcb9bc0a`: also #110 and #111                   | +1.58 MiB            |
+| `4706a996`: also the first part of #112          | +1.71 MiB            |
+| `55266d99`: also the first parts of #113 to #116 | +1.91 MiB            |
+| `c7243ddd`                                       | +1.95 MiB            |
+
+- More than half of the growth came with the runtime. The steps also contain fixes that were merged between them, so
+  the numbers are not the cost of the rewrites alone.
+- Idle RSS has used the largest part of its limit, two thirds.
+- The host was not quiet during the startup rounds, so take Ready as a rough value. The load average was 0.3 to 8.6 then,
+  and below 1.2 during the scheduler rounds.
+
+There were 10 startup rounds and 8 scheduler rounds. Raw data: [startup](effect-runtime-interim-startup.ndjson),
+[scheduler](effect-runtime-interim-scheduler.ndjson).
+
 ## Two older questions
 
 - **RSS after SCOPE-001 (#224) did not rise.** The reported +3.67% came from executables in different states. With both
