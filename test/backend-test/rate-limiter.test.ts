@@ -117,8 +117,10 @@ test("a limiter for credentials always limits an address, and refused attempts d
     for (const _ of range(1000)) {
         expect(attempt("admin", "origin-a")).toBe(false);
     }
-    // The refused attempts took nothing from the name, and another address is free.
-    expect(range(4).map((index) => attempt("admin", `other-${index}`))).toEqual([true, true, true, false]);
+    // The refused attempts took nothing from the name, and another address is free. Addresses that differ only in their
+    // last character never share a bucket, whatever the random seed of the limiter is.
+    const others = ["origin-b", "origin-c", "origin-d", "origin-e"];
+    expect(others.map((source) => attempt("admin", source))).toEqual([true, true, true, false]);
     expect(attempt("one", "origin-a", start + 499)).toBe(false);
     expect(attempt("one", "origin-a", start + 500)).toBe(true);
 });
