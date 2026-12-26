@@ -30,8 +30,9 @@ type KafkaSettings = typeof KafkaSettings.Type;
 /** An empty setting fails like text that is not JSON. */
 const readJson = (stored: unknown) => parseJsonSetting(String(stored ?? undefined));
 
+/** Only "None" means no login. The library refuses one that it does not know. */
 const isLogin = (value: unknown): value is SASLOptions =>
-    typeof value === "object" && value !== null && "mechanism" in value && value.mechanism !== "None";
+    !(typeof value === "object" && value !== null && "mechanism" in value && value.mechanism === "None");
 
 /** The library cannot end a connection that waits for an answer, so the sockets are kept here. */
 function trackSockets() {
@@ -60,15 +61,14 @@ function trackSockets() {
     return { open, cut };
 }
 
-function openProducer(settings: KafkaSettings) {
+function openProducer(settings: KafkaSettings, login: unknown) {
     const timeoutMs = settings.timeout * 1000;
     const requestTimeout = Math.max(1, Math.floor(timeoutMs / 2));
     const brokers = readJson(settings.kafka_producer_brokers);
-    const login = readJson(settings.kafka_producer_sasl_options);
     const { open, cut } = trackSockets();
     const config: KafkaConfig = {
-        // `findSettingsError` has checked that it is a list.
-        brokers: Array.isArray(brokers) ? brokers.map(String) : [],
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The library checks the list and says what is wrong.
+        brokers: brokers as Array<string>,
         clientId: `iglo.monitor/${version}`,
         ...(isLogin(login) && { sasl: login }),
         retry: { retries: 0 },
@@ -94,10 +94,18 @@ export const kafkaProducerCheck: MonitorCheck<KafkaSettings> = {
         const start = yield* Clock.currentTimeMillis;
         const timeoutMs = settings.timeout * 1000;
         const { kafka_producer_topic: topic, kafka_producer_message: message } = settings;
+        const login = yield* Effect.try({
+            try: () => readJson(settings.kafka_producer_sasl_options),
+            catch: checkFailed,
+        });
+        if (login === null) {
+            // The library would send the message without a login.
+            return yield* checkFailed(new CheckError("The Kafka login is null"));
+        }
         yield* withConnection(
             {
                 name: "Kafka",
-                open: Effect.try({ try: () => openProducer(settings), catch: checkFailed }),
+                open: Effect.try({ try: () => openProducer(settings, login), catch: checkFailed }),
                 close: ({ producer }) => attempt(() => producer.disconnect()),
                 cut: ({ cut }) => cut(),
             },

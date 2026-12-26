@@ -366,3 +366,59 @@ exports[`kafka-producer a login that the broker refuses, with the password in it
   "status": 0,
 }
 `;
+
+exports[`mqtt no stored text, and a message that says null 1`] = `
+{
+  "msg": "Message Mismatch - Topic: null; Message: null",
+  "status": 0,
+}
+`;
+
+exports[`mqtt no stored text, and a message that says undefined 1`] = `
+{
+  "msg": "Topic: words; Message: null undefined",
+  "status": 1,
+}
+`;
+
+exports[`mqtt no stored value, and the JSON query finds none 1`] = `
+{
+  "msg": "Message received, expected value is found",
+  "status": 1,
+}
+`;
+
+exports[`mqtt no stored value, and the JSON query finds one 1`] = `
+{
+  "msg": "Message received but value is not equal to expected value, value was: [true]",
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer no stored kind of login 1`] = `
+{
+  "msg": "Error in producer connection: <internal error>",
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer no stored login, but null 1`] = `
+{
+  "msg": "The Kafka login is null",
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer no stored brokers, but null 1`] = `
+{
+  "msg": "Error in producer connection: Failed to connect: brokers should not be null",
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer no stored brokers, but a number 1`] = `
+{
+  "msg": "Error in producer connection: Failed to connect: broker at index 0 is invalid "number"",
+  "status": 0,
+}
+`;

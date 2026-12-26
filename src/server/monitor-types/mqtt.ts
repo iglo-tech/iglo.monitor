@@ -118,13 +118,16 @@ const judge = Effect.fnUntraced(function* (
 
     const checkType = settings.mqtt_check_type || "keyword";
     if (checkType === "keyword") {
-        return text.includes(String(mqtt_success_message))
+        // An empty setting is looked for as "undefined".
+        return text.includes(String(mqtt_success_message ?? undefined))
             ? shown
             : yield* checkFailed(checkError`Message Mismatch - Topic: ${mqtt_topic}; Message: ${text}`);
     }
     if (checkType === "json-query") {
         const value = yield* queryMessage(json_path, text);
-        return value !== null && value !== undefined && String(value) === expected_value
+        // No value is right if none is expected.
+        const found = value === null || value === undefined ? null : String(value);
+        return found === expected_value
             ? "Message received, expected value is found"
             : yield* checkFailed(
                   checkError`Message received but value is not equal to expected value, value was: [${value}]`

@@ -51,6 +51,8 @@ describe("mqtt", () => {
             shop: "open today",
             json: '{"state":{"open":true,"visitors":12}}',
             empty: " ",
+            words: "null undefined",
+            null: "null",
             secret: `open ${password}`,
             bytes: Buffer.from([0x6f, 0x70, 0x65, 0x6e, 0xff]),
         });
@@ -158,7 +160,18 @@ describe("mqtt", () => {
         ["text", { mqtt_success_message: null }],
         ["topic", { mqtt_topic: null }],
         ["kind of check", { mqtt_check_type: "" }],
+        // The last word of the message is what an empty setting stands for.
+        ["text, and a message that says null", { mqtt_topic: "null", mqtt_success_message: null }],
+        ["text, and a message that says undefined", { mqtt_topic: "words", mqtt_success_message: null }],
         ["JSON query", { mqtt_topic: "json", mqtt_check_type: "json-query", json_path: null, expected_value: null }],
+        [
+            "value, and the JSON query finds none",
+            { mqtt_topic: "json", mqtt_check_type: "json-query", json_path: "state.closed", expected_value: null },
+        ],
+        [
+            "value, and the JSON query finds one",
+            { mqtt_topic: "json", mqtt_check_type: "json-query", json_path: "state.open", expected_value: null },
+        ],
     ])("no stored %s", async (_name, columns) => {
         const { status, msg } = await checkStored(server, client, mqtt({ timeout: 2 }), columns);
         expect({ status, msg: withoutInternals(msg) }).toMatchSnapshot();
@@ -243,10 +256,18 @@ describe("kafka-producer", () => {
         ["login", { kafka_producer_sasl_options: null }],
         ["brokers", { kafka_producer_brokers: null }],
         ["text in the settings", { kafka_producer_brokers: "", kafka_producer_sasl_options: "" }],
+        ["kind of login", { kafka_producer_sasl_options: "{}" }],
+        ["login, but null", { kafka_producer_sasl_options: "null" }],
+        ["brokers, but null", { kafka_producer_brokers: "null" }],
+        ["brokers, but a number", { kafka_producer_brokers: "[9092]" }],
     ])("no stored %s", async (_name, columns) => {
         using broker = kafkaStandIn();
         const { status, msg } = await checkStored(server, client, kafka([broker.port], { timeout: 4 }), columns);
-        expect({ status, msg: msg.replaceAll(String(broker.port), "<port>") }).toMatchSnapshot();
+        expect({
+            status,
+            msg: withoutInternals(msg.replaceAll(String(broker.port), "<port>")),
+        }).toMatchSnapshot();
+        expect(broker.messages).toEqual([]);
     });
 
     // The last test, because it leaves the password in the output of the server.
