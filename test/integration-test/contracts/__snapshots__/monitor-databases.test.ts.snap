@@ -45,6 +45,14 @@ exports[`mysql: up, and a refused login 1`] = `"Database connection/query failed
 
 exports[`sqlserver: up, and a refused login 1`] = `"Database connection/query failed: Login failed for user 'user'."`;
 
+exports[`mysql, sqlserver: silent after the login is down at the timeout, and the connection is closed: mysql 1`] = `"Database connection/query failed: Query inactivity timeout"`;
+
+exports[`mysql, sqlserver: silent after the login is down at the timeout, and the connection is closed: mysql 2`] = `"Database connection/query failed: Query inactivity timeout"`;
+
+exports[`mysql, sqlserver: silent after the login is down at the timeout, and the connection is closed: sqlserver 1`] = `"Database connection/query failed: Timeout: Request failed to complete in <time>ms"`;
+
+exports[`mysql, sqlserver: silent after the login is down at the timeout, and the connection is closed: sqlserver 2`] = `"Database connection/query failed: Timeout: Request failed to complete in <time>ms"`;
+
 exports[`mongodb: up, and a refused login: up 1`] = `"Command executed successfully"`;
 
 exports[`mongodb: up, and a refused login: refused 1`] = `"Authentication failed."`;

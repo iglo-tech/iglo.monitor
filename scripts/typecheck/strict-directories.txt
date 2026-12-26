@@ -97,6 +97,11 @@ src/server/monitor-types/connection.ts
 src/server/monitor-types/postgres.ts
 src/server/monitor-types/redis.ts
 src/server/monitor-types/mongodb.ts
+src/server/monitor-types/database-query.ts
+src/server/monitor-types/mssql.ts
+src/server/monitor-types/mysql.ts
+src/server/monitor-types/mysql-options.ts
+src/server/monitor-types/oracledb.ts
 src/server/monitor-types/tcp.ts
 src/server/monitor-types/websocket-upgrade.ts
 test/socket-checks.ts

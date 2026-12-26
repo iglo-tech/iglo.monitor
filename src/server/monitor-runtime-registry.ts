@@ -182,17 +182,17 @@ const optionalMonitorDefinitions = {
     sqlserver: {
         supportsConditions: true,
         conditionVariables: [new ConditionVariable("result", defaultStringOperators)],
-        load: async () => new (await import("@/server/monitor-types/mssql")).MssqlMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/mssql")).mssqlCheck) }),
     },
     mysql: {
         supportsConditions: true,
         conditionVariables: [new ConditionVariable("result", defaultStringOperators)],
-        load: async () => new (await import("@/server/monitor-types/mysql")).MysqlMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/mysql")).mysqlCheck) }),
     },
     oracledb: {
         supportsConditions: true,
         conditionVariables: [new ConditionVariable("result", defaultStringOperators)],
-        load: async () => new (await import("@/server/monitor-types/oracledb")).OracleDbMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/oracledb")).oracledbCheck) }),
     },
 } satisfies MonitorDefinitionMap;
 

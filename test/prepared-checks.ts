@@ -12,6 +12,10 @@ interface Settings {
     readonly expectedValue?: unknown;
     readonly ignoreTls?: unknown;
     readonly timeout?: unknown;
+    readonly conditions?: unknown;
+    readonly radiusPassword?: unknown;
+    readonly basic_auth_user?: unknown;
+    readonly basic_auth_pass?: unknown;
 }
 
 const columnsOf = (monitor: Settings) => ({
@@ -21,6 +25,10 @@ const columnsOf = (monitor: Settings) => ({
     expected_value: monitor.expectedValue ?? null,
     ignore_tls: Boolean(monitor.ignoreTls),
     timeout: monitor.timeout ?? 20,
+    conditions: monitor.conditions ?? null,
+    radius_password: monitor.radiusPassword ?? null,
+    basic_auth_user: monitor.basic_auth_user ?? null,
+    basic_auth_pass: monitor.basic_auth_pass ?? null,
 });
 
 /** Runs a rewritten type as the old ones ran: it fills in the beat, and fails with the error of the driver. */
