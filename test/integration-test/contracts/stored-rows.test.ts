@@ -1,6 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
-import { ContractServer, record } from "./harness";
+import { ContractServer, openDatabase, record } from "./harness";
 
 /** Rows that the application would not write, but that an import or another program can leave in `kuma.db`. `unreadable-rows.test.ts` has those that nobody can read. */
 
@@ -10,7 +9,7 @@ setDefaultTimeout(60_000);
 async function startWith(...statements: Array<string>) {
     const { server } = await ContractServer.startWithAdmin();
     const write = () => {
-        const database = new Database(server.databasePath, { strict: true });
+        const database = openDatabase(server.databasePath);
         for (const statement of statements) {
             database.run(statement);
         }

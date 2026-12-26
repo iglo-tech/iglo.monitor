@@ -1,6 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
-import { ContractServer, number, record, until } from "./harness";
+import { ContractServer, number, openDatabase, record, until } from "./harness";
 import type { Fields } from "./harness";
 import { manualMaintenance, monitorPayload } from "./payloads";
 
@@ -9,7 +8,7 @@ import { manualMaintenance, monitorPayload } from "./payloads";
 setDefaultTimeout(60_000);
 
 function write(server: ContractServer, ...statements: Array<string>) {
-    const database = new Database(server.databasePath, { strict: true });
+    const database = openDatabase(server.databasePath);
     for (const statement of statements) {
         database.run(statement);
     }

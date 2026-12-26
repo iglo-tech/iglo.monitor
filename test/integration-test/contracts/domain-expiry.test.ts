@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
-import { ContractServer, number, record, string, until } from "./harness";
+import { ContractServer, number, openDatabase, record, string, until } from "./harness";
 import type { Client } from "./harness";
 import { monitorPayload } from "./payloads";
 
@@ -89,7 +88,7 @@ test("a domain close to expiry is looked up once a day and alerts once, also aft
 
     eventDate = daysAhead(10);
     await server.restart(() => {
-        const database = new Database(server.databasePath);
+        const database = openDatabase(server.databasePath);
         database.run("UPDATE domain_expiry SET last_check = '2026-01-01 00:00:00.000' WHERE domain = ?", [domain]);
         database.close();
     });

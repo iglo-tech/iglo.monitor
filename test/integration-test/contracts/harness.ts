@@ -77,6 +77,13 @@ function parseFrame(data: unknown) {
     }
 }
 
+/** Opens the database of a running server. Without a wait, a write fails when the server is writing at that moment. */
+export function openDatabase(file: string, options: { readonly?: boolean } = {}) {
+    const database = new Database(file, { ...options, strict: true });
+    database.run("PRAGMA busy_timeout = 5000");
+    return database;
+}
+
 export async function within<T>(promise: Promise<T>, message: string, timeout = 15_000): Promise<T> {
     let timer: Timer | undefined;
     const expired = new Promise<never>((_resolve, reject) => {
@@ -394,7 +401,7 @@ export class ContractServer {
             memoryCost: 8,
             timeCost: 1,
         });
-        const database = new Database(this.databasePath, { strict: true });
+        const database = openDatabase(this.databasePath);
         database.run("INSERT INTO user (username, password, active) VALUES (?, ?, 1)", [otherUsername, password]);
         database.close();
         const client = await this.connect();
@@ -417,7 +424,7 @@ export class ContractServer {
     }
 
     query(sql: string, ...params: Array<string | number | null>): Array<Fields> {
-        const database = new Database(this.databasePath, { readonly: true, strict: true });
+        const database = openDatabase(this.databasePath, { readonly: true });
         try {
             return database.query<Fields, Array<string | number | null>>(sql).all(...params);
         } finally {
@@ -427,7 +434,7 @@ export class ContractServer {
 
     /** Changes the database, for a state that would take hours to reach. */
     execute(sql: string, ...params: Array<string | number | null>) {
-        const database = new Database(this.databasePath, { strict: true });
+        const database = openDatabase(this.databasePath);
         try {
             database.query(sql).run(...params);
         } finally {

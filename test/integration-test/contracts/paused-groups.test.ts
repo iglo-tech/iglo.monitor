@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
-import { ContractServer, number, record, until } from "./harness";
+import { ContractServer, number, openDatabase, record, until } from "./harness";
 import type { Client, Fields } from "./harness";
 import { monitorPayload } from "./payloads";
 
@@ -61,8 +60,7 @@ async function add(values: Fields) {
 }
 
 function store(sql: string, ...params: Array<number>) {
-    const database = new Database(server.databasePath, { strict: true });
-    database.run("PRAGMA busy_timeout = 5000");
+    const database = openDatabase(server.databasePath);
     database.run(sql, params);
     database.close();
 }
