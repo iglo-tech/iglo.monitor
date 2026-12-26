@@ -1,6 +1,5 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
-import { ContractServer, number, record, string, until, within } from "./harness";
+import { ContractServer, number, openDatabase, record, string, until, within } from "./harness";
 import type { Client, Fields } from "./harness";
 import { manualMaintenance, monitorPayload } from "./payloads";
 
@@ -95,7 +94,7 @@ test("a stored loop does not block the server, and its monitors can be edited an
     let lastBeat = 0;
     const restart = server.restart(() => {
         lastBeat = number(server.row("SELECT max(id) AS id FROM heartbeat")?.id);
-        const database = new Database(server.databasePath, { strict: true });
+        const database = openDatabase(server.databasePath);
         for (const [id, parent] of loop) {
             database.run("UPDATE monitor SET parent = ? WHERE id = ?", [parent, id]);
         }

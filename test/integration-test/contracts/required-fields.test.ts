@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
 import dgram from "node:dgram";
 import { once } from "node:events";
-import { ContractServer, number, record, until } from "./harness";
+import { ContractServer, number, openDatabase, record, until } from "./harness";
 import type { Client, Fields } from "./harness";
 import { monitorPayload } from "./payloads";
 
@@ -206,7 +205,7 @@ test("a monitor whose stored conditions are null is checked and can be saved", a
                 port: resolver.address().port,
             })
         );
-        const database = new Database(server.databasePath, { strict: true });
+        const database = openDatabase(server.databasePath);
         database.run("UPDATE monitor SET conditions = 'null' WHERE id = ?", [id]);
         database.close();
 

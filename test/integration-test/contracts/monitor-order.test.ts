@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
-import { ContractServer, number, record, until } from "./harness";
+import { ContractServer, number, openDatabase, record, until } from "./harness";
 import type { Client, Fields } from "./harness";
 import { stubCertificate } from "./outbound-stub";
 import { monitorPayload } from "./payloads";
@@ -59,8 +58,7 @@ afterAll(() => server?.dispose());
 
 /** Runs SQL while the server runs. */
 function write(sql: string) {
-    const database = new Database(server.databasePath, { strict: true });
-    database.run("PRAGMA busy_timeout = 5000");
+    const database = openDatabase(server.databasePath);
     database.run(sql);
     database.close();
 }

@@ -8,6 +8,7 @@ function renameUser(name: string) {
     const script = [
         'import { Database } from "bun:sqlite";',
         "const db = new Database(process.argv[1]);",
+        'db.run("PRAGMA busy_timeout = 5000");',
         'db.query("UPDATE user SET username = ?").run(process.argv[2]);',
         "db.close();",
     ].join(" ");

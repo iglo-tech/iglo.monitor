@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
-import { ContractServer, credentials, number, record, until } from "./harness";
+import { ContractServer, credentials, number, openDatabase, record, until } from "./harness";
 import type { Client, Fields } from "./harness";
 import { manualMaintenance, monitorPayload } from "./payloads";
 
@@ -21,7 +20,7 @@ beforeAll(async () => {
 afterAll(() => server?.dispose());
 
 function write(sql: string) {
-    const database = new Database(server.databasePath, { strict: true });
+    const database = openDatabase(server.databasePath);
     try {
         database.run(sql);
     } finally {

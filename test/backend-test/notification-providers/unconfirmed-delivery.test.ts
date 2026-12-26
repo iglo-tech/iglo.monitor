@@ -38,8 +38,8 @@ const HANGING = () => `sleep 60 & echo "$$ $!" > '${pids}'; wait`;
 
 const isRunning = (pid: number) => {
     try {
-        // A process that has ended but that nothing has collected yet is gone as well.
-        return !/\) Z /.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8"));
+        // A process that has ended (Z) or is being removed at this moment (X) is gone as well.
+        return !/\) [ZX] /.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8"));
     } catch {
         return false;
     }

@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
-import { ContractServer, number, otherUsername, record, until } from "./harness";
+import { ContractServer, number, openDatabase, otherUsername, record, until } from "./harness";
 import type { Client, Fields } from "./harness";
 import { monitorPayload } from "./payloads";
 
@@ -70,8 +69,7 @@ async function saveProxy(from: Client, values: Fields, id: number | null = null)
 
 /** Runs SQL while the server runs. */
 function write(sql: string) {
-    const database = new Database(server.databasePath, { strict: true });
-    database.run("PRAGMA busy_timeout = 5000");
+    const database = openDatabase(server.databasePath);
     database.run(sql);
     database.close();
 }
