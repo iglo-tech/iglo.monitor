@@ -132,38 +132,24 @@ src/pages/ManageMaintenance.vue	18
 src/pages/Settings.vue	20
 src/pages/Setup.vue	8
 src/router.ts	0	nocheck
-src/server/bun-http-server.ts	0	nocheck
 src/server/docker.ts	0	nocheck
-src/server/encoding.ts	0	nocheck
 src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
 src/server/kafka.ts	0	nocheck
-src/server/monitor-types/dns.ts	0	nocheck
 src/server/monitor-types/gamedig.ts	0	nocheck
 src/server/monitor-types/globalping.ts	0	nocheck
 src/server/monitor-types/grpc.ts	0	nocheck
-src/server/monitor-types/mongodb.ts	0	nocheck
 src/server/monitor-types/monitor-type.ts	0	nocheck
 src/server/monitor-types/mqtt.ts	0	nocheck
 src/server/monitor-types/mssql.ts	0	nocheck
 src/server/monitor-types/mysql.ts	0	nocheck
 src/server/monitor-types/oracledb.ts	0	nocheck
-src/server/monitor-types/postgres.ts	0	nocheck
 src/server/monitor-types/rabbitmq.ts	0	nocheck
 src/server/monitor-types/real-browser-monitor-type.ts	0	nocheck
-src/server/monitor-types/redis.ts	0	nocheck
-src/server/monitor-types/sip-options.ts	0	nocheck
 src/server/monitor-types/smtp.ts	0	nocheck
-src/server/monitor-types/snmp.ts	0	nocheck
 src/server/monitor-types/steam.ts	0	nocheck
-src/server/monitor-types/system-service.ts	0	nocheck
-src/server/monitor-types/tailscale-ping.ts	0	nocheck
-src/server/monitor-types/tcp.ts	0	nocheck
-src/server/monitor-types/websocket-upgrade.ts	0	nocheck
 src/server/oauth-client-credentials.ts	11
-src/server/ping.ts	0	nocheck
 src/server/process-helper.ts	0	nocheck
-src/server/server-urls.ts	0	nocheck
 src/server/server.ts	0	nocheck
 src/server/shared-helpers.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
@@ -203,7 +189,6 @@ test/backend-test/real-browser-monitor-lifecycle.test.ts	0	nocheck
 test/backend-test/runtime-registry-callsite.test.ts	0	nocheck
 test/backend-test/schema.test.ts	0	nocheck
 test/backend-test/startup-memory-harness.test.ts	0	nocheck
-test/backend-test/system-service.test.ts	0	nocheck
 test/backend-test/upgrade.test.ts	0	nocheck
 test/backend-test/util.test.ts	0	nocheck
 test/e2e/specs/auth-security.spec.ts	0	nocheck

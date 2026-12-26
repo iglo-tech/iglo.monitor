@@ -11,7 +11,7 @@ import { DataDirectory, dataPathsIn } from "@/server/services/data-directory";
 import { ErrorLog } from "@/server/services/error-log";
 import { sendProxyList } from "@/server/client";
 import { ProxyRepository } from "@/server/repositories/proxies";
-import { printServerUrls } from "@/server/server-urls";
+import { logServerUrls } from "@/server/server-urls";
 import { layerLogging } from "@/server/services/logging";
 
 dayjs.extend(utc);
@@ -141,9 +141,11 @@ const scenarios = {
     unexpected() {
         writeAlways("server", "error", new Error("nobody expected this"));
     },
-    listening() {
-        printServerUrls("server", 3001, "127.0.0.1");
-    },
+    listening: () =>
+        logServerUrls({ port: 3001, hostname: "127.0.0.1", isHTTPS: false }).pipe(
+            Effect.provide(layerLogging),
+            Effect.runPromise
+        ),
     timings: () =>
         sendProxyList({ to: () => ({ emit: () => true }) }, 1).pipe(
             Effect.provide(Layer.merge(layerLogging, Layer.mock(ProxyRepository, { list: () => Effect.succeed([]) }))),

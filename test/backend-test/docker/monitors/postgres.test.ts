@@ -1,6 +1,7 @@
 import { describe, test, expect, setDefaultTimeout } from "bun:test";
+import { asClass } from "@/../test/prepared-checks";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
-import { PostgresMonitorType } from "@/server/monitor-types/postgres";
+import { postgresCheck } from "@/server/monitor-types/postgres";
 import { UP, PENDING } from "@/constants";
 
 setDefaultTimeout(60_000);
@@ -12,7 +13,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
             const postgresContainer = await new PostgreSqlContainer("postgres:latest")
                 .withStartupTimeout(60000)
                 .start();
-            const postgresMonitor = new PostgresMonitorType();
+            const postgresMonitor = asClass(postgresCheck);
             const monitor = {
                 databaseConnectionString: postgresContainer.getConnectionUri(),
             };
@@ -31,7 +32,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
         }, 120_000);
 
         test("check() rejects when Postgres server is not reachable", async () => {
-            const postgresMonitor = new PostgresMonitorType();
+            const postgresMonitor = asClass(postgresCheck);
             const monitor = {
                 databaseConnectionString: "http://localhost:15432",
             };

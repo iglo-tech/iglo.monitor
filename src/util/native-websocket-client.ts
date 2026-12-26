@@ -1,3 +1,5 @@
+import { MAX_MESSAGE_LENGTH } from "@/util/message-limit";
+
 type Listener = (...args: Array<unknown>) => void;
 
 interface EventMessage {
@@ -132,10 +134,21 @@ class NativeWebSocketClient {
     }
 
     private send(message: EventMessage) {
-        if (this.ws.readyState === WebSocket.OPEN) {
-            this.ws.send(JSON.stringify(message));
+        const text = JSON.stringify(message);
+        if (new Blob([text]).size > MAX_MESSAGE_LENGTH) {
+            this.refuse(message);
+        } else if (this.ws.readyState === WebSocket.OPEN) {
+            this.ws.send(text);
         } else {
             this.queue.push(message);
+        }
+    }
+
+    /** Ends the event with an error, because the server would close the connection instead of a reply. */
+    private refuse({ event, id }: EventMessage) {
+        console.error(`The event ${event} is too large to send`);
+        if (id !== undefined) {
+            queueMicrotask(() => this.answer(id, [{ ok: false, msg: "messageTooLarge", msgi18n: true }]));
         }
     }
 

@@ -11,7 +11,7 @@ import { getRuntimeInfo, isBunRuntime } from "@/server/runtime";
 import { parseArgs, redactArgs } from "@/server/args";
 import { sleep } from "@/util/sleep";
 import { log, writeAlways } from "@/server/logger";
-import { finishReplies } from "@/server/http-replies";
+import { HttpListener } from "@/server/http-listener";
 import { nodeEnv, removeOwnSettingsFromEnvironment, setEnvironmentDefaults } from "@/server/runtime-flags";
 import { VersionChecker } from "@/server/check-version";
 import { version } from "@/package-meta";
@@ -19,8 +19,6 @@ import { SQLiteStore } from "@/server/sqlite-store";
 import { Settings } from "@/server/settings";
 
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import { listenWithBunServe } from "@/server/bun-http-server";
-import { ListenerTls } from "@/server/listener-tls";
 import { Notifications } from "@/server/notifications/notifications";
 import { AuthLimits } from "@/server/services/auth-limits";
 import { Tunnel } from "@/server/services/tunnel";
@@ -97,12 +95,11 @@ const appRuntime = makeAppRuntime(args, {
 const settings = new Settings(appRuntime);
 const phases = Promise.withResolvers();
 runApp(appRuntime, phases.promise);
-const { config, dataPaths, tls, recordError, io } = await appRuntime
+const { config, dataPaths, recordError, io } = await appRuntime
     .runPromise(
         Effect.all({
             config: AppConfig,
             dataPaths: DataDirectory.useSync(({ paths }) => paths),
-            tls: ListenerTls.useSync(({ options }) => options),
             recordError: makeRecordError,
             io: Realtime.useSync(({ adapter }) => adapter),
         })
@@ -154,7 +151,7 @@ log.debug("server", "Importing Web-Push");
 log.debug("server", "Importing Database");
 log.debug("server", "Importing Background Jobs");
 
-const { hostname, port } = config;
+const { hostname } = config;
 
 if (hostname) {
     log.info("server", "Custom hostname: " + hostname);
@@ -251,16 +248,7 @@ async function startServer() {
               })
             : undefined;
 
-    listenWithBunServe({
-        server,
-        databaseMaintenance,
-        appRuntime,
-        hostname,
-        port,
-        tls,
-        disableFrameSameOrigin: config.disableFrameSameOrigin,
-        answerSnapshot,
-    });
+    await appRuntime.runPromise(HttpListener.use((listener) => listener.listen(answerSnapshot)));
 }
 
 /**
@@ -322,18 +310,18 @@ const stopSteps = [
     async () => {
         // Maintenance needs the services to recover, and a reply may go through the tunnel.
         const complete = await appRuntime.runPromise(
-            finishReplies(server.bunHttpServer, async () => {
-                await databaseMaintenance.finish();
-                io.disconnectAll();
-            })
+            HttpListener.use((listener) =>
+                listener.finish(async () => {
+                    await databaseMaintenance.finish();
+                    io.disconnectAll();
+                })
+            )
         );
         if (!complete) {
             log.warn("server", "Some clients did not finish their request or read their reply in time");
         }
     },
-    async () => {
-        void server.bunHttpServer?.stop(true);
-    },
+    () => appRuntime.runPromise(HttpListener.use(({ close }) => close)),
 ];
 
 // Catch unexpected errors here

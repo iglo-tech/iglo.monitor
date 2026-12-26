@@ -1,9 +1,9 @@
+import { snmpType } from "@/../test/socket-checks";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import dgram from "node:dgram";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 import { UP } from "@/constants";
-import { SNMPMonitorType } from "@/server/monitor-types/snmp";
 
 type User = { name: string; level: number; authProtocol?: string; authKey?: string };
 type Heartbeat = { status?: number; msg?: string };
@@ -85,7 +85,7 @@ async function check(login: Login) {
         expectedValue: "42",
         ...login,
     };
-    await new SNMPMonitorType().check(monitor, heartbeat, {});
+    await snmpType().check(monitor, heartbeat, {});
     return heartbeat;
 }
 
@@ -105,5 +105,29 @@ describe("SNMP monitor", () => {
     ])("fails over v3 with %s", async (_name, user, message) => {
         const failure = await check({ snmpVersion: "3", snmp_v3_username: user }).catch((error: unknown) => error);
         expect(String(failure)).toContain(message);
+    });
+
+    test("hides the community in the message of an up check", async () => {
+        // The query gives the community, as an agent can repeat what it was sent.
+        const community = "public-community-42";
+        agent.getAuthorizer().addCommunity(community);
+        const heartbeat: Heartbeat = {};
+        await snmpType().check(
+            {
+                hostname: "127.0.0.1",
+                port,
+                timeout: 2,
+                maxretries: 0,
+                snmpVersion: "2c",
+                radiusPassword: community,
+                snmpOid: `${oid}.0`,
+                jsonPath: `"${community}"`,
+                jsonPathOperator: "==",
+                expectedValue: community,
+            },
+            heartbeat
+        );
+        expect(heartbeat.status).toBe(UP);
+        expect(heartbeat.msg).not.toContain(community);
     });
 });

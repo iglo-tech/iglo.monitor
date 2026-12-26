@@ -1,3 +1,4 @@
+import { noCertificates } from "@/../test/certificates";
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { describe, expect, test } from "bun:test";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
@@ -13,6 +14,7 @@ const server = {
     dataPaths: unusedDataPaths,
     getUserAgent: () => "registry types test",
     runtime: makeRepositories(store),
+    certificates: noCertificates,
 };
 
 const checkOnly = { check: async () => {} };

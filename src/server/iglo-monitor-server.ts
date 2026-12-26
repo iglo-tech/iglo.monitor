@@ -32,7 +32,6 @@ class IgloMonitorServer {
 
     config: AppConfigValues;
     httpServer = undefined;
-    bunHttpServer = undefined;
     io = undefined;
 
     /** Signs the tokens of the sessions. */

@@ -1,6 +1,8 @@
 // @ts-nocheck
+import { snmpType } from "@/../test/socket-checks";
 
 import { afterEach, beforeAll, describe, expect, jest, test } from "bun:test";
+import { asClass } from "@/../test/prepared-checks";
 import { checkedMonitorOf, newMonitor } from "@/../test/monitors";
 import grpc from "@grpc/grpc-js";
 import protoLoader from "@grpc/proto-loader";
@@ -12,13 +14,12 @@ import os from "node:os";
 import path from "node:path";
 import snmp from "net-snmp";
 import { GrpcKeywordMonitorType } from "@/server/monitor-types/grpc";
-import { MongodbMonitorType } from "@/server/monitor-types/mongodb";
+import { mongodbCheck } from "@/server/monitor-types/mongodb";
 import { MqttMonitorType } from "@/server/monitor-types/mqtt";
 import { MysqlMonitorType } from "@/server/monitor-types/mysql";
-import { PostgresMonitorType } from "@/server/monitor-types/postgres";
-import { RedisMonitorType } from "@/server/monitor-types/redis";
+import { postgresCheck } from "@/server/monitor-types/postgres";
+import { redisCheck } from "@/server/monitor-types/redis";
 import { SMTPMonitorType } from "@/server/monitor-types/smtp";
-import { SNMPMonitorType } from "@/server/monitor-types/snmp";
 import { runCommand } from "@/server/process-helper";
 
 beforeAll(async () => {
@@ -243,7 +244,7 @@ describe("monitor provider timeout cleanup", () => {
                 let capture;
                 let error;
                 try {
-                    result = new SNMPMonitorType()
+                    result = snmpType()
                         .check(snmpMonitor({ port: fixture.port }), {})
                         .catch((error) => error);
                     capture = await created.promise;
@@ -296,7 +297,7 @@ describe("monitor provider timeout cleanup", () => {
                 let capture;
                 try {
                     const monitor = newMonitor(snmpMonitor({ port: fixture.port, maxretries: 1000 }));
-                    const check = new SNMPMonitorType().check(monitor, {});
+                    const check = snmpType().check(monitor, {});
                     const result = check.then(
                         () => {
                             settlements++;
@@ -365,7 +366,7 @@ describe("monitor provider timeout cleanup", () => {
                 };
                 snmp.createSession = () => session;
                 const heartbeat = {};
-                const check = new SNMPMonitorType().check(snmpMonitor(), heartbeat);
+                const check = snmpType().check(snmpMonitor(), heartbeat);
                 if (outcome === "success") {
                     await check;
                     expect(heartbeat.status).toBe(1);
@@ -381,7 +382,7 @@ describe("monitor provider timeout cleanup", () => {
             snmp.createSession = () => {
                 throw new Error("session creation failed");
             };
-            await expect(new SNMPMonitorType().check(snmpMonitor(), {})).rejects.toThrow("session creation failed");
+            await expect(snmpType().check(snmpMonitor(), {})).rejects.toThrow("session creation failed");
         } finally {
             snmp.createSession = originalCreateSession;
         }
@@ -407,15 +408,17 @@ describe("monitor provider timeout cleanup", () => {
         snmp.createSession = () => session;
         jest.useFakeTimers();
         try {
-            const result = new SNMPMonitorType().check(snmpMonitor(), {}).then(
-                () => {
-                    settlements++;
-                },
-                (error) => {
-                    settlements++;
-                    return error;
-                }
-            );
+            const result = snmpType()
+                .check(snmpMonitor(), {})
+                .then(
+                    () => {
+                        settlements++;
+                    },
+                    (error) => {
+                        settlements++;
+                        return error;
+                    }
+                );
             jest.advanceTimersByTime(99);
             await Promise.resolve();
             expect(settlements).toBe(0);
@@ -474,7 +477,7 @@ describe("monitor provider timeout cleanup", () => {
             databaseQuery: "SELECT 1",
         });
         try {
-            await expectProviderStop(monitor, () => new PostgresMonitorType().check(monitor, {}), fixture);
+            await expectProviderStop(monitor, () => asClass(postgresCheck).check(monitor, {}), fixture);
         } finally {
             await fixture.close();
         }
@@ -489,7 +492,9 @@ describe("monitor provider timeout cleanup", () => {
             database_connection_string: `postgresql://user:pass@127.0.0.1:${fixture.port}/db`,
             database_query: "SELECT 1",
         });
-        const result = new PostgresMonitorType().check(monitor, {}).catch((error) => error);
+        const result = asClass(postgresCheck)
+            .check(monitor, {})
+            .catch((error) => error);
         let stopping;
         let stoppedByDeadline;
         try {
@@ -521,7 +526,7 @@ describe("monitor provider timeout cleanup", () => {
             databaseConnectionString: `mongodb://127.0.0.1:${fixture.port}/db?directConnection=true`,
         });
         try {
-            await expectProviderStop(monitor, () => new MongodbMonitorType().check(monitor, {}), fixture);
+            await expectProviderStop(monitor, () => asClass(mongodbCheck).check(monitor, {}), fixture);
         } finally {
             await fixture.close();
         }
@@ -549,7 +554,7 @@ describe("monitor provider timeout cleanup", () => {
             ignoreTls: false,
         });
         try {
-            await expectProviderStop(monitor, () => new RedisMonitorType().check(monitor, {}), fixture);
+            await expectProviderStop(monitor, () => asClass(redisCheck).check(monitor, {}), fixture);
         } finally {
             await fixture.close();
         }
