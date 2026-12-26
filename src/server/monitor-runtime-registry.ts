@@ -143,16 +143,12 @@ const optionalMonitorDefinitions = {
         load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/sip-options")).sipCheck) }),
     },
     gamedig: {
-        load: async () => new (await import("@/server/monitor-types/gamedig")).GameDigMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/gamedig")).gameDigCheck) }),
     },
     steam: {
-        load: async (server) => {
-            const { ping } = await import("@/server/ping");
-            return new (await import("@/server/monitor-types/steam")).SteamMonitorType({
-                settings: server.settings,
-                ping: (...args: Parameters<typeof ping>) => server.runtime.runPromise(ping(...args)),
-            });
-        },
+        load: async (server) => ({
+            run: prepareCheck((await import("@/server/monitor-types/steam")).makeSteamCheck(server.settings)),
+        }),
     },
     port: {
         load: async (server) => ({

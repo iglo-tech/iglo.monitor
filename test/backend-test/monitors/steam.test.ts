@@ -1,151 +1,114 @@
-// @ts-nocheck
+import { afterAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import * as Effect from "effect/Effect";
+import dns from "node:dns/promises";
+import { asClass } from "@/../test/prepared-checks";
+import { UP } from "@/constants";
+import httpClient from "@/server/http-client";
+import { checkFailed } from "@/server/monitor-types/check";
+import { makeSteamCheck } from "@/server/monitor-types/steam";
+// oxlint-disable-next-line import/no-namespace -- spyOn replaces a function of the module.
+import * as pinging from "@/server/ping";
 
-import { describe, test, expect } from "bun:test";
-import { SteamMonitorType } from "@/server/monitor-types/steam";
-import { UP, PENDING } from "@/constants";
+const apiKey = mock(() => Promise.resolve<string | null>("test-steam-api-key"));
+const steam = asClass(makeSteamCheck({ get: apiKey }));
+const lookup = spyOn(dns, "lookup");
+const request = spyOn(httpClient, "get");
+const ping = spyOn(pinging, "ping");
 
-describe("Steam Monitor", () => {
-    test("resolveSteamHostname() returns IP addresses without DNS lookup", async () => {
-        let lookupCalled = false;
-        const steamMonitor = new SteamMonitorType({
-            lookup: async () => {
-                lookupCalled = true;
-            },
-        });
+const monitor = { hostname: "server.example.com", port: 27_015, timeout: 30 };
+const listed = (...servers: Array<unknown>) => ({ data: { response: { servers } } });
+const resolveTo = (...addresses: Array<{ address: string; family: number }>) => {
+    lookup.mockImplementation(mock().mockResolvedValue(addresses));
+};
+const sentFilter = () => request.mock.lastCall?.[1]?.params;
 
-        expect(await steamMonitor.resolveSteamHostname("192.0.2.10")).toBe("192.0.2.10");
-        expect(await steamMonitor.resolveSteamHostname("2001:db8::10")).toBe("2001:db8::10");
-        expect(lookupCalled).toBe(false);
+beforeEach(() => {
+    for (const spy of [lookup, request, ping]) {
+        spy.mockReset();
+    }
+    apiKey.mockResolvedValue("test-steam-api-key");
+    resolveTo({ address: "203.0.113.30", family: 4 });
+    request.mockImplementation(mock().mockResolvedValue(listed({ name: "Test Steam Server" })));
+    ping.mockReturnValue(Effect.succeed(42));
+});
+
+afterAll(() => {
+    for (const spy of [lookup, request, ping]) {
+        spy.mockRestore();
+    }
+});
+
+describe("Steam", () => {
+    test("asks the API for the address of the host, and pings the host", async () => {
+        const beat = {};
+        await steam.check(monitor, beat);
+
+        expect(beat).toEqual({ status: UP, msg: "Test Steam Server", ping: 42 });
+        expect(lookup).toHaveBeenCalledWith("server.example.com", { all: true });
+        const [url, options] = request.mock.lastCall ?? [];
+        expect(url).toBe("https://api.steampowered.com/IGameServersService/GetServerList/v1/");
+        expect(options?.params).toEqual({ filter: "addr\\203.0.113.30:27015", key: "test-steam-api-key" });
+        expect(options?.timeout).toBeWithin(29_000, 30_001);
+        const [host, limits] = ping.mock.lastCall ?? [];
+        expect(host).toBe("server.example.com");
+        expect(limits).toMatchObject({ size: 56, timeout: 2 });
+        expect(limits?.deadline).toBeWithin(29, 30.001);
     });
 
-    test("buildServerFilter() resolves hostnames before building the Steam API addr filter", async () => {
-        let capturedHostname = null;
-        let capturedOptions = null;
-        const steamMonitor = new SteamMonitorType({
-            lookup: async (hostname, options) => {
-                capturedHostname = hostname;
-                capturedOptions = options;
-                return [
-                    {
-                        address: "203.0.113.10",
-                        family: 4,
-                    },
-                ];
-            },
-        });
-
-        const filter = await steamMonitor.buildServerFilter("server.example.com", 27015);
-
-        expect(filter).toBe("addr\\203.0.113.10:27015");
-        expect(capturedHostname).toBe("server.example.com");
-        expect(capturedOptions).toEqual({ all: true });
+    test.each(["192.0.2.10", "2001:db8::10"])("does not look up the address %s", async (hostname) => {
+        await steam.check({ ...monitor, hostname });
+        expect(lookup).not.toHaveBeenCalled();
+        expect(sentFilter()).toHaveProperty("filter", `addr\\${hostname}:27015`);
     });
 
-    test("resolveSteamHostname() prefers IPv4 addresses returned by DNS lookup", async () => {
-        const steamMonitor = new SteamMonitorType({
-            lookup: async () => {
-                return [
-                    {
-                        address: "2001:db8::20",
-                        family: 6,
-                    },
-                    {
-                        address: "203.0.113.20",
-                        family: 4,
-                    },
-                ];
-            },
-        });
-
-        expect(await steamMonitor.resolveSteamHostname("server.example.com")).toBe("203.0.113.20");
+    test("prefers an IPv4 address", async () => {
+        resolveTo({ address: "2001:db8::20", family: 6 }, { address: "203.0.113.20", family: 4 });
+        await steam.check(monitor);
+        expect(sentFilter()).toHaveProperty("filter", "addr\\203.0.113.20:27015");
     });
 
-    test("check() uses the resolved IP address in the Steam API filter", async () => {
-        let capturedUrl = null;
-        let capturedOptions = null;
-        let capturedPingArgs = null;
-        const steamMonitor = new SteamMonitorType({
-            lookup: async () => {
-                return [
-                    {
-                        address: "203.0.113.30",
-                        family: 4,
-                    },
-                ];
-            },
-            getSteamAPIKey: async () => "test-steam-api-key",
-            steamApiClient: {
-                get: async (url, options) => {
-                    capturedUrl = url;
-                    capturedOptions = options;
-                    return {
-                        data: {
-                            response: {
-                                servers: [
-                                    {
-                                        name: "Test Steam Server",
-                                    },
-                                ],
-                            },
-                        },
-                    };
-                },
-            },
-            ping: async (...args) => {
-                capturedPingArgs = args;
-                return 42;
-            },
-        });
-
-        const monitor = {
-            hostname: "server.example.com",
-            port: 27015,
-            timeout: 30,
-            maxredirects: 10,
-            packetSize: 56,
-            getIgnoreTls: () => false,
-            getAcceptedStatuscodes: () => ["200"],
-        };
-        const heartbeat = {
-            msg: "",
-            status: PENDING,
-        };
-
-        await steamMonitor.check(monitor, heartbeat);
-
-        expect(capturedUrl).toBe("https://api.steampowered.com/IGameServersService/GetServerList/v1/");
-        expect(capturedOptions.params.filter).toBe("addr\\203.0.113.30:27015");
-        expect(capturedOptions.params.key).toBe("test-steam-api-key");
-        expect(capturedOptions.timeout).toBeGreaterThan(29_000);
-        expect(capturedOptions.timeout).toBeLessThanOrEqual(30_000);
-        const [, pinged] = capturedPingArgs;
-        expect(pinged.deadline).toBeGreaterThan(29);
-        expect(pinged.deadline).toBeLessThanOrEqual(30);
-        expect(pinged.timeout).toBe(2);
-        expect(heartbeat.status).toBe(UP);
-        expect(heartbeat.msg).toBe("Test Steam Server");
-        expect(heartbeat.ping).toBe(42);
+    test("fails without a key, before it looks up the host", async () => {
+        apiKey.mockResolvedValue("");
+        await expect(steam.check(monitor)).rejects.toThrow("Steam API Key not found");
+        expect(lookup).not.toHaveBeenCalled();
     });
 
-    test("check() does not resolve hostnames when the Steam API key is missing", async () => {
-        let lookupCalled = false;
-        const steamMonitor = new SteamMonitorType({
-            lookup: async () => {
-                lookupCalled = true;
-            },
-            getSteamAPIKey: async () => "",
+    test("fails when the host has no address", async () => {
+        resolveTo();
+        await expect(steam.check(monitor)).rejects.toThrow(
+            'Unable to resolve Steam server hostname "server.example.com": DNS lookup returned no addresses'
+        );
+    });
+
+    test("limits the lookup, which cannot be stopped", async () => {
+        const { promise } = Promise.withResolvers<never>();
+        lookup.mockReturnValue(promise);
+        await expect(steam.check({ ...monitor, timeout: 0.05 })).rejects.toThrow("Steam hostname lookup timed out");
+        expect(request).not.toHaveBeenCalled();
+    });
+
+    test("is up if the server has no name or does not answer the ping", async () => {
+        request.mockImplementation(mock().mockResolvedValue(listed({})));
+        ping.mockReturnValue(Effect.fail(checkFailed(new Error("no answer"))));
+        const beat = {};
+        await steam.check(monitor, beat);
+        expect(beat).toEqual({ status: UP, msg: null });
+    });
+
+    test("a stop ends the request", async () => {
+        const started = Promise.withResolvers<AbortSignal | undefined>();
+        const { promise } = Promise.withResolvers<never>();
+        request.mockImplementation((_url, options) => {
+            started.resolve(options?.interruption);
+            return promise;
         });
-
-        const monitor = {
-            hostname: "server.example.com",
-            port: 27015,
-        };
-        const heartbeat = {
-            msg: "",
-            status: PENDING,
-        };
-
-        await expect(steamMonitor.check(monitor, heartbeat)).rejects.toThrow(/Steam API Key not found/);
-        expect(lookupCalled).toBe(false);
+        const stop = new AbortController();
+        const checking = steam.check(monitor, {}, undefined, stop.signal);
+        const interruption = await started.promise;
+        expect(interruption?.aborted).toBe(false);
+        stop.abort();
+        await expect(checking).rejects.toThrow();
+        expect(interruption?.aborted).toBe(true);
+        expect(ping).not.toHaveBeenCalled();
     });
 });

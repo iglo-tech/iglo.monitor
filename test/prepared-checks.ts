@@ -16,6 +16,14 @@ interface Settings {
     readonly radiusPassword?: unknown;
     readonly basic_auth_user?: unknown;
     readonly basic_auth_pass?: unknown;
+    readonly hostname?: unknown;
+    readonly port?: unknown;
+    readonly game?: unknown;
+    readonly gamedigGivenPortOnly?: unknown;
+    readonly gamedigToken?: unknown;
+    readonly maxredirects?: unknown;
+    readonly acceptedStatuscodes?: ReadonlyArray<unknown>;
+    readonly packetSize?: unknown;
 }
 
 const columnsOf = (monitor: Settings) => ({
@@ -29,6 +37,14 @@ const columnsOf = (monitor: Settings) => ({
     radius_password: monitor.radiusPassword ?? null,
     basic_auth_user: monitor.basic_auth_user ?? null,
     basic_auth_pass: monitor.basic_auth_pass ?? null,
+    hostname: monitor.hostname ?? null,
+    port: monitor.port ?? null,
+    game: monitor.game ?? null,
+    gamedig_given_port_only: Boolean(monitor.gamedigGivenPortOnly),
+    gamedig_token: monitor.gamedigToken ?? null,
+    maxredirects: monitor.maxredirects ?? 10,
+    accepted_statuscodes_json: JSON.stringify(monitor.acceptedStatuscodes ?? ["200-299"]),
+    packet_size: monitor.packetSize ?? 56,
 });
 
 /** Runs a rewritten type as the old ones ran: it fills in the beat, and fails with the error of the driver. */
