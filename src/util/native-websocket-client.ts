@@ -155,6 +155,7 @@ class NativeWebSocketClient {
     private handleMessage(raw: string) {
         let message: ServerMessage;
         try {
+            // oxlint-disable-next-line typescript/no-unsafe-assignment -- The server checks what it sends against this type.
             message = JSON.parse(raw);
         } catch (error) {
             console.error("Invalid WebSocket message", error);

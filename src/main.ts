@@ -38,7 +38,7 @@ const app = createApp({
     mixins: [appStoreMixin],
     data() {
         return {
-            appName: appName,
+            appName,
         };
     },
     render: () => h(App),
@@ -63,13 +63,15 @@ app.mount("#app");
 // Service Worker
 // Mainly for Webpush notification
 if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/serviceWorker.js", { scope: "/" }).catch((error) => {
+    // oxlint-disable-next-line unicorn/prefer-top-level-await -- The page does not wait for the service worker.
+    navigator.serviceWorker.register("/serviceWorker.js", { scope: "/" }).catch((error: unknown) => {
         console.error("Service worker registration failed:", error);
     });
 }
 
 // Expose the vue instance for development
 if (process.env.NODE_ENV === "development") {
+    // oxlint-disable-next-line no-console -- Only in development.
     console.log("Dev Only: window.app is the vue instance");
     window.app = app._instance;
 }

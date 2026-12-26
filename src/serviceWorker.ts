@@ -16,12 +16,12 @@ declare const self: {
     readonly Notification?: typeof Notification;
 };
 
-self.addEventListener("install", function (event) {
+self.addEventListener("install", () => {
     void self.skipWaiting();
 });
 
 // Clear old caches from vite-plugin-pwa
-self.addEventListener("activate", function (event) {
+self.addEventListener("activate", (event) => {
     event.waitUntil(
         (async function () {
             const cacheNames = await caches.keys();
@@ -34,14 +34,14 @@ self.addEventListener("activate", function (event) {
 });
 
 // Receive push notifications
-self.addEventListener("push", function (event) {
+self.addEventListener("push", (event) => {
     if (self.Notification?.permission !== "granted") {
         console.error("Notifications aren't supported or permission not granted!");
         return;
     }
 
     if (event.data) {
-        let message = event.data.json();
+        const message = event.data.json();
         try {
             void self.registration.showNotification(message.title, {
                 body: message.body,

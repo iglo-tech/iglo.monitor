@@ -38,11 +38,11 @@ export interface NotificationFormField {
     requiredMarker?: boolean;
     requiredUnlessRecipientGroup?: boolean;
     defaultValue?: string | number | boolean;
-    options?: NotificationSelectOption[];
+    options?: Array<NotificationSelectOption>;
     helpTextKey?: string;
     helpLink?: NotificationHelpLink;
     moreInfoLink?: { href: string };
-    documentationLink?: { href: string; labelKey: string; labelArgs?: string[] };
+    documentationLink?: { href: string; labelKey: string; labelArgs?: Array<string> };
     min?: number;
     max?: number;
     step?: number;
@@ -50,7 +50,7 @@ export interface NotificationFormField {
     minlength?: number;
     pattern?: string;
     visibleWhen?: { field: string; equals?: unknown; notEquals?: unknown };
-    fields?: NotificationFormField[];
+    fields?: Array<NotificationFormField>;
     helpI18n?: {
         keypath: string;
         tag?: string;
@@ -61,9 +61,9 @@ export interface NotificationFormField {
 export interface NotificationFormSchema {
     id: string;
     variant?: NotificationSchemaVariant;
-    fields: NotificationFormField[];
+    fields: Array<NotificationFormField>;
     defaults?: Record<string, string | number | boolean>;
-    recipientGroupKeys?: string[];
+    recipientGroupKeys?: Array<string>;
 }
 
 type FieldOptions = Partial<Omit<NotificationFormField, "id" | "key" | "type" | "labelKey">>;
@@ -88,7 +88,7 @@ function selectField(
     id: string,
     key: string,
     labelKey: string,
-    fieldOptions: NotificationSelectOption[],
+    fieldOptions: Array<NotificationSelectOption>,
     options: FieldOptions = {}
 ): NotificationFormField {
     return { id, key, type: "select", labelKey, required: true, options: fieldOptions, ...options };
@@ -96,11 +96,11 @@ function selectField(
 
 function schema(
     id: string,
-    fields: NotificationFormField[],
+    fields: Array<NotificationFormField>,
     options: {
         variant?: NotificationSchemaVariant;
         defaults?: Record<string, string | number | boolean>;
-        recipientGroupKeys?: string[];
+        recipientGroupKeys?: Array<string>;
     } = {}
 ): NotificationFormSchema {
     const result: NotificationFormSchema = { id, fields };
@@ -120,7 +120,7 @@ function schema(
     return result;
 }
 
-function smtpVariantFields(): NotificationFormField[] {
+function smtpVariantFields(): Array<NotificationFormField> {
     return [
         textField("smtp-hostname", "smtpHost", "Hostname"),
         {
@@ -133,7 +133,7 @@ function smtpVariantFields(): NotificationFormField[] {
                 tag: "div",
             },
         },
-        numberField("smtp-port", "smtpPort", "Port", { min: 0, max: 65535, step: 1 }),
+        numberField("smtp-port", "smtpPort", "Port", { min: 0, max: 65_535, step: 1 }),
         selectField(
             "smtp-secure",
             "smtpSecure",
@@ -261,10 +261,10 @@ function chatVariantFields(
         serverUrlLabelKey?: string;
         tokenHelpLink?: NotificationHelpLink;
         targetHelpTextKey?: string;
-        extraFields?: NotificationFormField[];
+        extraFields?: Array<NotificationFormField>;
     } = {}
-): NotificationFormField[] {
-    const fields: NotificationFormField[] = [
+): Array<NotificationFormField> {
+    const fields: Array<NotificationFormField> = [
         secretField(`${tokenKey}-token`, tokenKey, tokenLabelKey, {
             helpLink: options.tokenHelpLink,
         }),
@@ -297,10 +297,10 @@ function smsApiKeyVariantFields(
         senderLabelKey?: string;
         recipientType?: "text" | "number" | "textarea";
         apiHelpTextKey?: string;
-        extraFields?: NotificationFormField[];
+        extraFields?: Array<NotificationFormField>;
     } = {}
-): NotificationFormField[] {
-    const fields: NotificationFormField[] = [
+): Array<NotificationFormField> {
+    const fields: Array<NotificationFormField> = [
         secretField(`${apiKeyKey}-key`, apiKeyKey, options.apiKeyLabelKey || "API Key", {
             helpTextKey: options.apiHelpTextKey,
         }),
@@ -350,10 +350,10 @@ function smsCredentialsVariantFields(
         senderKey?: string;
         senderLabelKey?: string;
         usernameHelpLink?: NotificationHelpLink;
-        extraFields?: NotificationFormField[];
+        extraFields?: Array<NotificationFormField>;
     } = {}
-): NotificationFormField[] {
-    const fields: NotificationFormField[] = [
+): Array<NotificationFormField> {
+    const fields: Array<NotificationFormField> = [
         textField(`${usernameKey}-login`, usernameKey, options.usernameLabelKey || "API Username", {
             helpLink: options.usernameHelpLink,
         }),
@@ -391,7 +391,11 @@ const wpushChannelOptions = [
     { value: "wechat_work", label: "企业微信" },
 ];
 
-export const notificationFormSchemas: Record<string, NotificationFormSchema> = {
+interface NotificationFormSchemas {
+    [providerType: string]: NotificationFormSchema;
+}
+
+export const notificationFormSchemas: NotificationFormSchemas = {
     Keep: schema(
         "Keep",
         [
@@ -791,7 +795,7 @@ export const notificationFormSchemas: Record<string, NotificationFormSchema> = {
                 "gtxMessagingFrom",
                 "From Phone Number / Transmission Path Originating Address (TPOA)"
             ),
-            textField("gtxmessaging-to", "gtxMessagingTo", "To Phone Number", { pattern: "^\\+\\d+$" }),
+            textField("gtxmessaging-to", "gtxMessagingTo", "To Phone Number", { pattern: String.raw`^\+\d+$` }),
         ],
         { variant: "sms" }
     ),
