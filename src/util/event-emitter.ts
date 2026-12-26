@@ -34,7 +34,7 @@ function createEventEmitter<Events extends object>() {
             if (!handlers) {
                 return;
             }
-            for (const handler of [...handlers]) {
+            for (const handler of Array.from(handlers)) {
                 handler(event);
             }
         },

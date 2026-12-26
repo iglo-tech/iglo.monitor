@@ -344,6 +344,7 @@ export const useAppStore = defineStore("app", {
         },
 
         clearData() {
+            // oxlint-disable-next-line no-console -- Tells in a bug report why the bars are empty.
             console.log("reset heartbeat list");
             this.heartbeatList = {};
         },

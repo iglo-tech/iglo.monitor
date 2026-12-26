@@ -2,7 +2,7 @@ import { ref, computed } from "vue";
 import dayjs from "dayjs";
 import type { ConfigType } from "dayjs";
 
-const userTimezone = ref<string>(localStorage.timezone || "auto");
+const userTimezone = ref(localStorage.getItem("timezone") || "auto");
 
 const timezone = computed(() => {
     if (userTimezone.value === "auto") {
