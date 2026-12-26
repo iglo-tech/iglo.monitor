@@ -49,7 +49,7 @@ test.each([
         // The time limit, and the second that a driver gets to end on its own.
         expect(took).toBeGreaterThanOrEqual(from / 2);
         expect(took).toBeLessThan(2900);
-        await broker.allClosed(500);
+        expect(await broker.allClosed(500)).toBe(true);
         expect(hanging.producers).toHaveLength(1);
     }
 );
