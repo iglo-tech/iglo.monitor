@@ -124,15 +124,10 @@ src/server/tls-cert.ts	0	nocheck
 test/backend-test/check-translations.test.ts	1
 test/backend-test/composition-root.test.ts	0	nocheck
 test/backend-test/db-lifecycle-injection.test.ts	0	nocheck
-test/backend-test/gamedig-map.test.ts	0	nocheck
 test/backend-test/http-client.test.ts	0	nocheck
-test/backend-test/maintenance.test.ts	0	nocheck
 test/backend-test/monitor-lifecycle.test.ts	0	nocheck
 test/backend-test/monitor-provider-timeout.test.ts	0	nocheck
-test/backend-test/monitor-response.test.ts	0	nocheck
 test/backend-test/monitor-runtime-loading.test.ts	0	nocheck
-test/backend-test/monitors/tcp.test.ts	0	nocheck
-test/backend-test/monitors/websocket.test.ts	0	nocheck
 test/backend-test/real-browser-monitor-lifecycle.test.ts	0	nocheck
 test/backend-test/runtime-registry-callsite.test.ts	0	nocheck
 test/manual-test-grpc/simple-grpc-server.ts	2

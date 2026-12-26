@@ -165,3 +165,8 @@ src/util-frontend.ts
 src/components/notifications/create-generic-notification-form.ts
 src/components/notifications/index.ts
 src/components/notifications/notification-form-schemas.ts
+test/backend-test/gamedig-map.test.ts
+test/backend-test/monitor-response.test.ts
+test/backend-test/monitors/tcp.test.ts
+test/backend-test/monitors/websocket.test.ts
+test/backend-test/maintenance.test.ts

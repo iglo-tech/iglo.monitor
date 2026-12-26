@@ -1,5 +1,3 @@
-// @ts-nocheck
-
 import { SQL_DATETIME_FORMAT } from "@/constants";
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
 import { afterEach, beforeEach, describe, expect, test, setSystemTime } from "bun:test";
@@ -25,22 +23,49 @@ import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-s
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
-const addRow = (repositories, maintenance) =>
+type Repositories = ReturnType<typeof makeRepositories>;
+type Handler = (...args: Array<unknown>) => Promise<void>;
+
+const addRow = (repositories: Repositories, maintenance: Maintenance) =>
     repositories.runPromise(MaintenanceRepository.use(({ add }) => add(maintenance.export(), [])));
 
-const readInput = (sent) => Effect.runSync(readMaintenanceInput(sent));
-const use = (repositories, work) => repositories.runPromise(Maintenances.use(work));
+const readInput = (sent: unknown) => Effect.runSync(readMaintenanceInput(sent));
+const use = <A, E>(repositories: Repositories, work: Parameters<typeof Maintenances.use<A, E, never>>[0]) =>
+    repositories.runPromise(Maintenances.use(work));
 const host = detachedHost();
 /** Clients that receive nothing. */
 const nobody = { to: () => ({ emit: () => {} }) };
 
+/** The socket of an account that only keeps what is registered on it. */
+const socketOf = (userID: number, handlers: Map<string, Handler>) => ({
+    userID,
+    on(event: string, handler: Handler) {
+        handlers.set(event, handler);
+    },
+});
+
+function handlerOf(handlers: Map<string, Handler>, event: string) {
+    const handler = handlers.get(event);
+    if (!handler) {
+        throw new TypeError(`Nothing handles ${event}`);
+    }
+    return handler;
+}
+
+function existing(job: Cron | undefined) {
+    if (!job) {
+        throw new TypeError("The maintenance has no such job");
+    }
+    return job;
+}
+
 describe("maintenance validation and timer lifecycle", () => {
     const originalClearTimeout = global.clearTimeout;
-    let runtimeStore;
-    let runtimeSettings;
-    let runtimeServer;
-    let repositories;
-    let originals;
+    let runtimeStore: SQLiteStore;
+    let runtimeSettings: ReturnType<typeof makeSettings>;
+    let runtimeServer: IgloMonitorServer;
+    let repositories: Repositories;
+    let originals: Pick<IgloMonitorServer, "sendMaintenanceListByUserID" | "getTimezone">;
 
     beforeEach(() => {
         runtimeStore = new SQLiteStore();
@@ -70,7 +95,7 @@ describe("maintenance validation and timer lifecycle", () => {
         await runtimeStore.close();
     });
 
-    const schedule = (strategy, overrides = {}) => ({
+    const schedule = (strategy: string, overrides = {}) => ({
         title: "Window",
         description: "",
         active: true,
@@ -130,18 +155,18 @@ describe("maintenance validation and timer lifecycle", () => {
     });
 
     test("stopping maintenance clears its start, end, and active-window timers", () => {
-        const clearedTimers = [];
+        const clearedTimers: Array<unknown> = [];
         global.clearTimeout = (timer) => clearedTimers.push(timer);
-        const stoppedJobs = [];
-        const maintenance = {
+        const stoppedJobs: Array<string> = [];
+        const maintenance = Object.assign(new Maintenance(), {
             modelMeta: {
                 job: { stop: () => stoppedJobs.push("start") },
                 endJob: { stop: () => stoppedJobs.push("end") },
                 durationTimeout: 42,
             },
-        };
+        });
 
-        Maintenance.prototype.stop.call(maintenance);
+        maintenance.stop();
 
         expect(stoppedJobs).toEqual(["start", "end"]);
         expect(clearedTimers).toEqual([42]);
@@ -195,7 +220,7 @@ describe("maintenance validation and timer lifecycle", () => {
     });
 
     test("paused schedules never recreate a cron job or timeout on reload", async () => {
-        const clearedTimers = [];
+        const clearedTimers: Array<unknown> = [];
         global.clearTimeout = (timer) => clearedTimers.push(timer);
         const maintenance = new Maintenance();
         Object.assign(maintenance, {
@@ -235,7 +260,7 @@ describe("maintenance validation and timer lifecycle", () => {
     });
 
     test("generates all six strategies and calendar boundaries deterministically", async () => {
-        const cases = [
+        const cases: Array<[string, object, string | undefined, number | undefined]> = [
             ["manual", {}, undefined, undefined],
             ["single", { dateRange: ["2028-02-29T10:00", "2028-02-29T11:00"] }, undefined, undefined],
             ["cron", {}, "0 10 * * *", 3600],
@@ -262,7 +287,7 @@ describe("maintenance validation and timer lifecycle", () => {
         expect(crossMidnight.duration).toBe(7200);
 
         const monthEnd = new Cron("0 10 L * *", { timezone: "Europe/Warsaw", paused: true });
-        expect(monthEnd.nextRun(new Date("2028-02-01T00:00:00Z")).toISOString()).toBe("2028-02-29T09:00:00.000Z");
+        expect(monthEnd.nextRun(new Date("2028-02-01T00:00:00Z"))?.toISOString()).toBe("2028-02-29T09:00:00.000Z");
         monthEnd.stop();
 
         const springDST = new Cron("30 2 * * *", { timezone: "Europe/Warsaw", paused: true });
@@ -356,7 +381,7 @@ describe("maintenance validation and timer lifecycle", () => {
 
     test("single windows restore exactly one guarded end job and stop every callback", async () => {
         const now = Date.now();
-        const date = (offset) => new Date(now + offset).toISOString();
+        const date = (offset: number) => new Date(now + offset).toISOString();
         const active = Object.assign(new Maintenance(), {
             id: 1,
             user_id: 1,
@@ -370,9 +395,9 @@ describe("maintenance validation and timer lifecycle", () => {
         active.start(host, "UTC");
         expect(active.modelMeta.job).toBeUndefined();
         expect(active.modelMeta.endJob).toBeDefined();
-        const staleEnd = active.modelMeta.endJob.fn;
+        const staleEnd = existing(active.modelMeta.endJob);
         active.stop();
-        await expect(staleEnd()).resolves.toBeUndefined();
+        await expect(staleEnd.trigger()).resolves.toBeUndefined();
         expect(active.modelMeta.job).toBeUndefined();
         expect(active.modelMeta.endJob).toBeUndefined();
 
@@ -415,16 +440,16 @@ describe("maintenance validation and timer lifecycle", () => {
             timezone: "SAME_AS_SERVER",
             start_date: "2020-01-01T00:00",
         });
-        const previousJobs = [];
+        const previousJobs: Array<Cron> = [];
 
         for (let index = 0; index < 20; index++) {
             maintenance.start(host, "UTC");
             expect(maintenance.modelMeta.job).toBeDefined();
             expect(previousJobs.every((job) => job.isStopped())).toBe(true);
-            previousJobs.push(maintenance.modelMeta.job);
+            previousJobs.push(existing(maintenance.modelMeta.job));
         }
 
-        const timezone = Promise.withResolvers();
+        const timezone = Promise.withResolvers<string>();
         const slowHost = {
             ...host,
             serverTimezone: Effect.promise(() => timezone.promise),
@@ -433,7 +458,7 @@ describe("maintenance validation and timer lifecycle", () => {
         setSystemTime(new Date("2027-01-10T09:00:00Z"));
         maintenance.start(slowHost, "UTC");
         setSystemTime(new Date("2027-01-10T10:00:00Z"));
-        const pendingCallback = maintenance.modelMeta.job.fn();
+        const pendingCallback = existing(maintenance.modelMeta.job).trigger();
         await Bun.sleep(0);
         maintenance.stop();
         timezone.resolve("UTC");
@@ -463,20 +488,20 @@ describe("maintenance validation and timer lifecycle", () => {
             timezone: "UTC",
             last_start_date: "2026-01-01 00:00:00",
         });
-        const previousJobs = [];
+        const previousJobs: Array<Cron> = [];
 
         for (let index = 0; index < 20; index++) {
             maintenance.start(countingHost, "UTC");
             expect(maintenance.modelMeta.job).toBeDefined();
             expect(maintenance.modelMeta.durationTimeout).toBeDefined();
             expect(previousJobs.every((job) => job.isStopped())).toBe(true);
-            previousJobs.push(maintenance.modelMeta.job);
+            previousJobs.push(existing(maintenance.modelMeta.job));
         }
 
         expect(stores).toBe(0);
         expect(publications).toBe(0);
         expect(maintenance.last_start_date).toBe("2026-01-01 00:00:00");
-        await maintenance.modelMeta.job.fn();
+        await existing(maintenance.modelMeta.job).trigger();
         expect(stores).toBe(1);
         expect(maintenance.last_start_date).not.toBe("2026-01-01 00:00:00");
         maintenance.stop();
@@ -526,21 +551,12 @@ describe("maintenance validation and timer lifecycle", () => {
                 END
             `);
 
-            const handlers = new Map();
-            maintenanceSocketHandler(
-                {
-                    userID: 1,
-                    on(event, handler) {
-                        handlers.set(event, handler);
-                    },
-                },
-                repositories,
-                nobody
-            );
-            const editCallbacks = [];
-            const pauseCallbacks = [];
+            const handlers = new Map<string, Handler>();
+            maintenanceSocketHandler(socketOf(1, handlers), repositories, nobody);
+            const editCallbacks: Array<unknown> = [];
+            const pauseCallbacks: Array<unknown> = [];
 
-            const editTask = handlers.get("editMaintenance")(
+            const editTask = handlerOf(handlers, "editMaintenance")(
                 {
                     id: maintenanceID,
                     title: "Rollback edit",
@@ -559,9 +575,11 @@ describe("maintenance validation and timer lifecycle", () => {
                     durationMinutes: 60,
                     cron: "0 10 * * *",
                 },
-                (result) => editCallbacks.push(result)
+                (result: unknown) => editCallbacks.push(result)
             );
-            const pauseTask = handlers.get("pauseMaintenance")(maintenanceID, (result) => pauseCallbacks.push(result));
+            const pauseTask = handlerOf(handlers, "pauseMaintenance")(maintenanceID, (result: unknown) =>
+                pauseCallbacks.push(result)
+            );
 
             await Promise.all([editTask, pauseTask]);
 
@@ -586,13 +604,8 @@ describe("maintenance validation and timer lifecycle", () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-maintenance-stores-"));
         const first = new SQLiteStore();
         const second = new SQLiteStore();
-        const [firstRepositories, secondRepositories] = [first, second].map((store) => makeRepositories(store));
-        const socket = (userID, handlers) => ({
-            userID,
-            on(event, handler) {
-                handlers.set(event, handler);
-            },
-        });
+        const firstRepositories = makeRepositories(first);
+        const secondRepositories = makeRepositories(second);
         try {
             await Promise.all([
                 first.connect({
@@ -610,31 +623,31 @@ describe("maintenance validation and timer lifecycle", () => {
                 first.exec("INSERT INTO user (id, username, password, active) VALUES (1, 'first', 'hash', 1)"),
                 second.exec("INSERT INTO user (id, username, password, active) VALUES (2, 'second', 'hash', 1)"),
             ]);
-            const firstHandlers = new Map();
-            const secondHandlers = new Map();
-            maintenanceSocketHandler(socket(1, firstHandlers), firstRepositories, nobody);
-            maintenanceSocketHandler(socket(2, secondHandlers), secondRepositories, nobody);
+            const firstHandlers = new Map<string, Handler>();
+            const secondHandlers = new Map<string, Handler>();
+            maintenanceSocketHandler(socketOf(1, firstHandlers), firstRepositories, nobody);
+            maintenanceSocketHandler(socketOf(2, secondHandlers), secondRepositories, nobody);
 
-            const firstResult = [];
-            const secondResult = [];
-            await firstHandlers.get("addMaintenance")(
+            const firstResult: Array<unknown> = [];
+            const secondResult: Array<unknown> = [];
+            await handlerOf(firstHandlers, "addMaintenance")(
                 { ...schedule("manual", { timezoneOption: "UTC" }), title: "First" },
-                (result) => firstResult.push(result)
+                (result: unknown) => firstResult.push(result)
             );
-            await secondHandlers.get("addMaintenance")(
+            await handlerOf(secondHandlers, "addMaintenance")(
                 { ...schedule("manual", { timezoneOption: "UTC" }), title: "Second" },
-                (result) => secondResult.push(result)
+                (result: unknown) => secondResult.push(result)
             );
 
-            expect(firstResult[0].ok).toBe(true);
-            expect(secondResult[0].ok).toBe(true);
+            expect(firstResult[0]).toMatchObject({ ok: true });
+            expect(secondResult[0]).toMatchObject({ ok: true });
             expect(await first.getCell("SELECT title FROM maintenance WHERE id = 1")).toBe("First");
             expect(await second.getCell("SELECT title FROM maintenance WHERE id = 1")).toBe("Second");
 
-            const foreignHandlers = new Map();
-            maintenanceSocketHandler(socket(3, foreignHandlers), firstRepositories, nobody);
-            const denied = [];
-            await foreignHandlers.get("deleteMaintenance")(1, (result) => denied.push(result));
+            const foreignHandlers = new Map<string, Handler>();
+            maintenanceSocketHandler(socketOf(3, foreignHandlers), firstRepositories, nobody);
+            const denied: Array<unknown> = [];
+            await handlerOf(foreignHandlers, "deleteMaintenance")(1, (result: unknown) => denied.push(result));
             expect(denied).toEqual([{ ok: false, msg: "Maintenance not found" }]);
             expect(await first.getCell("SELECT COUNT(*) FROM maintenance")).toBe(1);
             expect(await second.getCell("SELECT COUNT(*) FROM maintenance")).toBe(1);
