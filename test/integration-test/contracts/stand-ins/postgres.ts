@@ -31,13 +31,15 @@ interface Options {
     login?: string;
     /** Gets the text of each query. */
     onQuery?: (query: string) => void;
+    /** The client says that it leaves. */
+    onGoodbye?: () => void;
     /** Without it, a query gets no answer. */
     isAnswering?: boolean;
 }
 
 export function postgresStandIn(
     password: string,
-    { login = "user", onQuery = () => {}, isAnswering = true }: Options = {}
+    { login = "user", onQuery = () => {}, onGoodbye = () => {}, isAnswering = true }: Options = {}
 ) {
     return new StandIn({
         data: (socket, data) => {
@@ -53,6 +55,9 @@ export function postgresStandIn(
                     socket.write(row);
                 }
             } else {
+                if (data.subarray(0, 1).toString() === "X") {
+                    onGoodbye();
+                }
                 socket.end();
             }
         },

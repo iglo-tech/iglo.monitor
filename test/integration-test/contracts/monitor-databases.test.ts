@@ -242,6 +242,19 @@ test("mongodb: up, and a refused login", async () => {
     expect(refused.msg).toMatchSnapshot("refused");
 });
 
+test("postgres, mongodb: the server is told that the client leaves", async () => {
+    let goodbyes = 0;
+    using postgres = postgresStandIn(password, { onGoodbye: () => void goodbyes++ });
+    const mongo = await startMongo();
+    const postgresAddress = `postgres://user:${password}@127.0.0.1:${postgres.port}/shop`;
+    const mongoAddress = `mongodb://127.0.0.1:${mongo.port}/shop`;
+    expect((await check({ type: "postgres", databaseConnectionString: postgresAddress })).status).toBe(UP);
+    expect((await check({ type: "mongodb", databaseConnectionString: mongoAddress })).status).toBe(UP);
+    expect(await eventually(() => goodbyes > 0 && mongo.commands.length > 1)).toBe(true);
+    expect(goodbyes).toBe(1);
+    expect(mongo.commands.map((command) => Object.keys(command)[0])).toEqual(["ping", "endSessions"]);
+});
+
 type Expression = { type: "expression"; andOr: string; variable: string; operator: string; value: string };
 type Condition = Expression | { type: "group"; andOr: string; children: Array<Condition> };
 
