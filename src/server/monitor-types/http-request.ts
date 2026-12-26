@@ -11,7 +11,7 @@ import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credential
 import type { OAuthAccessToken } from "@/server/oauth-client-credentials";
 import { describeProxyFailure, openProxyTunnel } from "@/server/proxy-tunnel";
 import { buildProxyFetchOption, resolveCoreHttpProxy } from "@/server/proxy-validation";
-import { logModule } from "@/server/services/logging";
+import { log } from "@/server/logger";
 
 type ProxyStore = Parameters<typeof resolveCoreHttpProxy>[0];
 type ProxyInUse = Awaited<ReturnType<typeof resolveCoreHttpProxy>>;
@@ -90,9 +90,9 @@ const newToken = Effect.fnUntraced(function* (
     timeoutMs: number,
     { proxy }: Transport
 ) {
-    const log = (message: string) =>
-        Effect.logDebug(`[${settings.name}] ${message}`).pipe(Effect.annotateLogs(logModule("monitor")));
-    yield* log("The oauth access-token undefined or expired. Requesting a new token");
+    // The global logger, because `monitor-http.ts` runs this outside the runtime of the server.
+    const note = (message: string) => Effect.sync(() => log.debug("monitor", `[${settings.name}] ${message}`));
+    yield* note("The oauth access-token undefined or expired. Requesting a new token");
     const token: OAuthAccessToken = yield* getOAuthClientCredentialsToken(
         settings.oauth_token_url,
         settings.oauth_client_id,
@@ -104,9 +104,9 @@ const newToken = Effect.fnUntraced(function* (
         proxy
     );
     memory.oauthAccessToken = token;
-    yield* log(
+    yield* note(
         token.expires_at
-            ? `Obtained oauth access-token. Expires at ${new Date(token.expires_at * 1000).toISOString()}`
+            ? `Obtained oauth access-token. Expires at ${new Date(token.expires_at * 1000).toString()}`
             : "Obtained oauth access-token. Time until expiry was not provided"
     );
     return token;
@@ -138,7 +138,8 @@ export const authorization = Effect.fnUntraced(function* (
         const held = memory.oauthAccessToken;
         const now = yield* Clock.currentTimeMillis;
         // A token that does not say when it ends is used for good.
-        const ended = held?.expires_at !== undefined && (held.expires_at ?? 0) * 1000 <= now;
+        // An end that is no date, such as one far out of range, is never reached.
+        const ended = held?.expires_at !== undefined && new Date((held.expires_at ?? 0) * 1000).getTime() <= now;
         const token =
             held !== undefined && !ended
                 ? held

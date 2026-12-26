@@ -57,6 +57,8 @@ type HttpMonitor = LoginSettings &
 
 /** Runs a part that is rewritten already. It rejects with the error as it was thrown. */
 async function runRewritten<A>(effect: Effect.Effect<A, CheckFailed>, signal?: AbortSignal) {
+    // An effect runs up to its first wait also with a signal that has aborted.
+    signal?.throwIfAborted();
     const outcome = await Effect.runPromise(Effect.result(effect), { signal });
     if (Result.isFailure(outcome)) {
         throw outcome.failure.cause;
