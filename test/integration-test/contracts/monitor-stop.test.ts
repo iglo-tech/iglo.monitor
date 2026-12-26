@@ -141,15 +141,17 @@ for (const [name, values, connections] of [
     });
 }
 
-// The library that asks a mail server cannot be told to stop.
-const uncancellable = { type: "smtp", hostname: "127.0.0.1", smtpSecurity: "none" };
+// This type cannot be told to stop yet.
+const uncancellable = (port: number) => ({
+    type: "mysql",
+    databaseConnectionString: `mysql://user:pass@127.0.0.1:${port}/shop`,
+});
 
 test.concurrent("a pause does not wait for a check that cannot be ended, and its late result is dropped", async () => {
     using target = new StandIn();
     const { server, client } = await ContractServer.startWithAdmin();
     await server.during(async () => {
-        // The check gives up on the silent server after half of its timeout.
-        const { id } = await add(client, { ...uncancellable, port: target.port, timeout: 6 });
+        const { id } = await add(client, { ...uncancellable(target.port), timeout: 3 });
         await until(() => target.accepted > 0, "the check");
 
         expect(record(await within(2, () => client.request("pauseMonitor", id))).ok).toBe(true);
@@ -186,9 +188,9 @@ const messaging: Array<[string, (port: number) => Fields]> = [
     ],
 ];
 
-/** Pauses the monitor of a check that has begun to wait. The connections of a check end at its timeout at the latest. */
+/** Pauses the monitor of a check that has begun to wait. Its connections end long before its timeout. */
 async function pauseWaiting(client: Client, values: Fields, waits: () => boolean, allClosed: () => Promise<boolean>) {
-    const { id } = await add(client, { ...values, timeout: 4 });
+    const { id } = await add(client, { ...values, timeout: 30 });
     await until(waits, `the check of ${String(values.type)}`);
     expect(record(await within(2, () => client.request("pauseMonitor", id))).ok).toBe(true);
     expect([values.type, await allClosed()]).toEqual([values.type, true]);
@@ -201,7 +203,7 @@ test.concurrent("a pause does not wait for a messaging server that says nothing"
             messaging.map(async ([type, settings]) => {
                 using target = new StandIn();
                 const isAsked = () => target.accepted > 0;
-                await pauseWaiting(client, { type, ...settings(target.port) }, isAsked, () => target.allClosed(8000));
+                await pauseWaiting(client, { type, ...settings(target.port) }, isAsked, () => target.allClosed(2000));
                 expect([type, target.accepted]).toEqual([type, 1]);
             })
         );
@@ -231,11 +233,11 @@ test.concurrent("a pause does not wait for a messaging server that stops answeri
         using mqtt = await mqttBroker({});
         using kafka = kafkaStandIn({ mutedAt: "produce" });
         const waiting = new Map<string, [number, () => boolean, () => Promise<boolean>]>([
-            ["smtp", [mail.port, () => greeted > 0, () => mail.allClosed(8000)]],
-            ["rabbitmq", [rabbit.port, () => begun > 0, () => rabbit.allClosed(8000)]],
-            ["grpc-keyword", [grpc.port, () => isMuted, () => grpc.allClosed(8000)]],
-            ["mqtt", [mqtt.port, () => mqtt.subscribed.length > 0, () => mqtt.allClosed(8000)]],
-            ["kafka-producer", [kafka.port, () => kafka.requests.includes("produce"), () => kafka.allClosed(8000)]],
+            ["smtp", [mail.port, () => greeted > 0, () => mail.allClosed(2000)]],
+            ["rabbitmq", [rabbit.port, () => begun > 0, () => rabbit.allClosed(2000)]],
+            ["grpc-keyword", [grpc.port, () => isMuted, () => grpc.allClosed(2000)]],
+            ["mqtt", [mqtt.port, () => mqtt.subscribed.length > 0, () => mqtt.allClosed(2000)]],
+            ["kafka-producer", [kafka.port, () => kafka.requests.includes("produce"), () => kafka.allClosed(2000)]],
         ]);
         try {
             await Promise.all(
@@ -259,7 +261,7 @@ test.concurrent("a stop of the server does not wait for running checks", async (
     const { server, client } = await ContractServer.startWithAdmin();
     await server.during(async () => {
         await add(client, { type: "http", url: `http://127.0.0.1:${target.port}/` });
-        await add(client, { ...uncancellable, port: target.port });
+        await add(client, uncancellable(target.port));
         await until(() => target.accepted > 1, "the checks");
 
         // The stop itself takes a few seconds, and the checks have 30 and more.

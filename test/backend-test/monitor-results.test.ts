@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { checksOf, makeRunner } from "@/../test/monitor-checks";
 import { loadMonitor } from "@/../test/monitors";
+import { mqttBroker } from "@/../test/integration-test/contracts/stand-ins/mqtt";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
-import { MqttMonitorType } from "@/server/monitor-types/mqtt";
 import { Notification } from "@/server/notification";
 
 const names = new Map([
@@ -89,24 +89,25 @@ test.each([1, null])("a result of the account %p is stored and alerted, and show
     expect(shown).toEqual(owner === null ? [] : [[owner, "heartbeat"]]);
 });
 
-const useMqtt = () =>
+const useMqtt = (port: number) =>
     handlers.store.exec(
-        `UPDATE monitor SET type = 'mqtt', hostname = 'localhost', mqtt_topic = 'shop',
-             mqtt_success_message = 'open', mqtt_check_type = ''`
+        `UPDATE monitor SET type = 'mqtt', hostname = '127.0.0.1', port = ?, timeout = 5, mqtt_topic = 'shop',
+             mqtt_success_message = 'open', mqtt_check_type = ''`,
+        [port]
     );
-const unreachable = () => Promise.reject(new Error("connection refused"));
 
 test.each([
-    ["no message", unreachable, UP, ""],
-    ["another message", async () => ["shop", "closed"], UP, "keyword"],
-    ["the message again", async () => ["shop", "open"], DOWN, "keyword"],
-])("an alert after %s has the MQTT check type that was used", async (_name, answer, before, checkType) => {
+    ["no message", null, UP, ""],
+    ["another message", "closed", UP, "keyword"],
+    ["the message again", "open", DOWN, "keyword"],
+])("an alert after %s has the MQTT check type that was used", async (_name, message, before, checkType) => {
     const { heartbeats, server, store } = handlers;
-    await useMqtt();
+    using broker = await mqttBroker({ shop: message ?? "" });
+    // Port 1 refuses the connection.
+    await useMqtt(message === null ? 1 : broker.port);
     await store.exec("INSERT INTO heartbeat (monitor_id, status, time) VALUES (1, ?, '2026-08-07 12:00:00.000')", [
         before,
     ]);
-    using _ = spyOn(MqttMonitorType.prototype, "mqttAsync").mockImplementation(answer);
     await checksOf(await loadMonitor(store, 1), { server, heartbeats })();
     expect(await store.getCell("SELECT status FROM heartbeat ORDER BY id DESC LIMIT 1")).toBe(
         before === UP ? DOWN : UP
@@ -117,15 +118,15 @@ test.each([
 test.each(["a suspension", "a change of the proxies"])(
     "the MQTT check type that was used outlives %s",
     async (event) => {
-        await useMqtt();
-        using broker = spyOn(MqttMonitorType.prototype, "mqttAsync").mockResolvedValue(["shop", "open"]);
+        const broker = await mqttBroker({ shop: "open" });
+        await useMqtt(broker.port);
         await using runner = makeRunner(handlers);
         const monitor = await runner.load(1);
         await runner.checkOnce(monitor);
+        broker[Symbol.dispose]();
         if (event === "a change of the proxies") {
             monitor.settings = { ...monitor.settings, proxy_id: null };
         }
-        broker.mockImplementation(unreachable);
         await runner.checkOnce(monitor);
         expect(send.mock.calls.map(([, , , alerted]) => alerted)).toMatchObject([{ mqttCheckType: "keyword" }]);
     }

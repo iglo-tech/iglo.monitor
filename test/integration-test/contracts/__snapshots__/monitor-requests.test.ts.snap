@@ -62,7 +62,7 @@ exports[`rabbitmq an alarm without a reason 1`] = `"All 1 nodes failed because N
 
 exports[`rabbitmq an alarm that is not JSON 1`] = `"All 1 nodes failed because Node 1: "`;
 
-exports[`rabbitmq an alarm without an answer 1`] = `"All 1 nodes failed because Node 1: <internal error>"`;
+exports[`rabbitmq an alarm without an answer 1`] = `"All 1 nodes failed because Node 1: "`;
 
 exports[`rabbitmq an alarm with the password in its reason 1`] = `"All 1 nodes failed because Node 1: Connection to 127.0.0.1:<port> failed (HTTP 503)"`;
 
