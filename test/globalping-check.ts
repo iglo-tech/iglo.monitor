@@ -61,6 +61,8 @@ const stored = {
     oauth_scopes: null,
     oauth_audience: null,
     oauth_auth_method: null,
+    // Of another type, as after a change of the type.
+    mqtt_password: null,
     timeout: 5,
 };
 

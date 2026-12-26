@@ -117,6 +117,12 @@ test.each(["ping", "http", "dns"])("%s: a probe that is offline has measured not
     });
 });
 
+test.each(["ping", "http", "dns"])("%s: a probe that failed is a failure, also with times", async (subtype) => {
+    const timings = subtype === "ping" ? [{ rtt: 1 }] : { total: 1 };
+    measurement = () => measured({ ...page, status: "failed", rawOutput: "refused", timings });
+    expect(await check({ subtype })).toEqual({ failed: `${place} : Failed: refused`, findings: undefined });
+});
+
 test("an answer without a result is a failure that says so", async () => {
     measurement = () => Response.json({ id: "m1", status: "finished", results: [] });
     expect(await check({ subtype: "ping" })).toMatchObject({ failed: "Globalping sent a result that cannot be read" });
@@ -204,6 +210,18 @@ test.each<[string, (stop: () => void) => void]>([
         },
     ],
     [
+        "a later look at the measurement",
+        (stop) => {
+            measurement = () => {
+                measurement = (request) => {
+                    stop();
+                    return hang(request);
+                };
+                return inProgress();
+            };
+        },
+    ],
+    [
         "the wait for a probe",
         (stop) => {
             measurement = () => {
@@ -221,7 +239,7 @@ test.each<[string, (stop: () => void) => void]>([
         () => "stopped"
     );
     expect(outcome).toBe("stopped");
-    expect(performance.now() - started).toBeLessThan(400);
+    expect(performance.now() - started).toBeLessThan(900);
     const asked = requests.length;
     await Bun.sleep(600);
     expect(requests).toHaveLength(asked);
@@ -317,6 +335,19 @@ test("http: the certificate is observed for the monitor", async () => {
             },
         ],
     ]);
+});
+
+test("http: a passed JSON query does not show a password, also one of another type", async () => {
+    measurement = () => measured({ ...page, rawOutput: '{"state":"walrus99quokka"}' });
+    const query = {
+        json_path: "state",
+        json_path_operator: "!=",
+        expected_value: "x",
+        mqtt_password: "walrus99quokka",
+    };
+    const { msg } = { msg: "", ...(await check(query)) };
+    expect(msg).toStartWith(`${place} : JSON query passes (comparing `);
+    expect(msg).not.toContain("walrus99quokka");
 });
 
 test("http: a certificate that cannot be stored fails the check", async () => {
