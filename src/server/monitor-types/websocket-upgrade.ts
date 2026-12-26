@@ -186,7 +186,7 @@ export const webSocketCheck: MonitorCheck<WebSocketSettings> = {
         }
         // `findSettingsError` has checked the list before the type is asked.
         const accepted: unknown = JSON.parse(String(settings.accepted_statuscodes_json));
-        if (checkStatusCode(code, accepted)) {
+        if (typeof code === "number" && checkStatusCode(code, accepted)) {
             return { status: UP, msg: message };
         }
         const name = CLOSE_CODES.get(code);

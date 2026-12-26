@@ -1,159 +1,111 @@
-// @ts-nocheck
-
-import { CheckError, checkError } from "@/server/connection-error";
-import { MonitorType } from "@/server/monitor-types/monitor-type";
-import { UP, PING_COUNT_DEFAULT, PING_PER_REQUEST_TIMEOUT_DEFAULT } from "@/constants";
-import { checkStatusCode } from "@/server/http-utils";
-import httpClient from "@/server/http-client";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import dns from "node:dns/promises";
 import net from "node:net";
+import { PING_COUNT_DEFAULT, PING_PER_REQUEST_TIMEOUT_DEFAULT, UP } from "@/constants";
+import { CheckError, checkError } from "@/server/connection-error";
+import httpClient from "@/server/http-client";
+import { checkStatusCode } from "@/server/http-utils";
+import { checkFailed } from "@/server/monitor-types/check";
+import type { CheckFailed, MonitorCheck } from "@/server/monitor-types/check";
+import { attempt } from "@/server/monitor-types/connection";
+import { ping } from "@/server/ping";
+import type { Settings } from "@/server/settings";
 
-class SteamMonitorType extends MonitorType {
-    name = "steam";
+const API_URL = "https://api.steampowered.com/IGameServersService/GetServerList/v1/";
 
-    /**
-     * Creates a Steam monitor type.
-     * @param {object} options Optional dependencies for tests.
-     * @param {object} options.steamApiClient Axios-compatible Steam API client.
-     * @param {Function} options.lookup DNS lookup function.
-     * @param {Function} options.getSteamAPIKey Steam API key provider.
-     * @param {Function} options.ping Steam server ping function.
-     */
-    constructor(options = {}) {
-        super();
+const SteamSettings = Schema.Struct({
+    hostname: Schema.Unknown,
+    port: Schema.Unknown,
+    ignore_tls: Schema.Boolean,
+    maxredirects: Schema.Number,
+    accepted_statuscodes_json: Schema.Unknown,
+    packet_size: Schema.Unknown,
+    timeout: Schema.Number,
+});
+type SteamSettings = typeof SteamSettings.Type;
 
-        this.steamApiClient = options.steamApiClient || httpClient;
-        this.lookup = options.lookup || dns.lookup;
-        this.getSteamAPIKey = options.getSteamAPIKey || (() => options.settings.get("steamAPIKey"));
-        this.ping = options.ping;
+const Found = Schema.Struct({
+    response: Schema.Struct({
+        servers: Schema.NonEmptyArray(Schema.Struct({ name: Schema.optionalKey(Schema.Unknown) })),
+    }),
+});
+
+/** The milliseconds that are left, or a failure. */
+const remainingUntil = (deadline: number) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        now < deadline
+            ? Effect.succeed(deadline - now)
+            : Effect.fail(checkFailed(new CheckError("Steam monitor timed out")))
+    );
+
+/** The API finds a server by its address only. */
+const addressOf = Effect.fnUntraced(function* (hostname: unknown) {
+    const name = String(hostname ?? "");
+    if (net.isIP(name) !== 0) {
+        return name;
     }
+    return yield* attempt(() => dns.lookup(name, { all: true })).pipe(
+        Effect.flatMap((addresses) => {
+            const { address } = addresses.find(({ family }) => family === 4) ?? addresses[0] ?? {};
+            return address === undefined
+                ? Effect.fail(checkFailed(new CheckError("DNS lookup returned no addresses")))
+                : Effect.succeed(address);
+        }),
+        Effect.mapError(({ cause }) =>
+            checkFailed(checkError`Unable to resolve Steam server hostname "${hostname}": ${cause}`)
+        )
+    );
+});
 
-    /**
-     * @inheritdoc
-     */
-    async check(monitor, heartbeat) {
-        const steamApiUrl = "https://api.steampowered.com/IGameServersService/GetServerList/v1/";
-        const timeout = monitor.timeout ?? 20;
-        const deadline = Date.now() + timeout * 1000;
-        const steamAPIKey = await this.getSteamAPIKey();
-
-        if (!steamAPIKey) {
-            throw new CheckError("Steam API Key not found");
+/** Asks the Steam API for a game server, and pings the server if it is listed. */
+export const makeSteamCheck = (settings: Pick<Settings, "get">): MonitorCheck<SteamSettings> => ({
+    config: SteamSettings,
+    check: Effect.fnUntraced(function* (monitor) {
+        const deadline = (yield* Clock.currentTimeMillis) + monitor.timeout * 1000;
+        const key = yield* attempt(() => settings.get("steamAPIKey"));
+        if (!key) {
+            return yield* checkFailed(new CheckError("Steam API Key not found"));
         }
-
-        const filter = await this.withDeadline(
-            this.buildServerFilter(monitor.hostname, monitor.port),
-            deadline,
-            "Steam hostname lookup timed out"
+        const address = yield* addressOf(monitor.hostname).pipe(
+            Effect.timeoutOrElse({
+                duration: yield* remainingUntil(deadline),
+                orElse: () => Effect.fail(checkFailed(new CheckError("Steam hostname lookup timed out"))),
+            })
         );
 
-        let res = await this.steamApiClient.get(steamApiUrl, {
-            timeout: this.remaining(deadline),
-            headers: {
-                Accept: "*/*",
-            },
-            tls: {
-                rejectUnauthorized: !monitor.getIgnoreTls(),
-            },
-            maxRedirects: monitor.maxredirects,
-            validateStatus: (status) => {
-                return checkStatusCode(status, monitor.getAcceptedStatuscodes());
-            },
-            params: {
-                filter: filter,
-                key: steamAPIKey,
-            },
-        });
+        const timeout = yield* remainingUntil(deadline);
+        const { data } = yield* attempt((interruption) =>
+            httpClient.get(API_URL, {
+                timeout,
+                interruption,
+                headers: { Accept: "*/*" },
+                tls: { rejectUnauthorized: !monitor.ignore_tls },
+                maxRedirects: monitor.maxredirects,
+                validateStatus: (status) =>
+                    checkStatusCode(status, JSON.parse(String(monitor.accepted_statuscodes_json))),
+                params: { filter: `addr\\${address}:${String(monitor.port)}`, key },
+            })
+        );
+        if (!Schema.is(Found)(data)) {
+            return yield* checkFailed(new CheckError("Server not found on Steam"));
+        }
+        const [{ name }] = data.response.servers;
+        const found = { status: UP, msg: name === undefined || name === null ? null : String(name) };
 
-        if (res.data.response && res.data.response.servers && res.data.response.servers.length > 0) {
-            heartbeat.status = UP;
-            heartbeat.msg = res.data.response.servers[0].name;
-
-            try {
-                const pingTimeout = this.remaining(deadline) / 1000;
-                heartbeat.ping = await this.ping(monitor.hostname, {
+        // A server can be up and not answer a ping. Then the beat has the time of the whole check.
+        return yield* remainingUntil(deadline).pipe(
+            Effect.map((remaining) => remaining / 1000),
+            Effect.flatMap((seconds) =>
+                ping(String(monitor.hostname), {
                     count: PING_COUNT_DEFAULT,
-                    size: monitor.packetSize,
-                    deadline: pingTimeout,
-                    timeout: Math.min(pingTimeout, PING_PER_REQUEST_TIMEOUT_DEFAULT),
-                });
-            } catch (_) {}
-        } else {
-            throw new CheckError("Server not found on Steam");
-        }
-    }
-
-    /**
-     * Builds the Steam API server filter.
-     * @param {string} hostname Steam server hostname or IP address.
-     * @param {number} port Steam server port.
-     * @returns {Promise<string>} Steam API addr filter.
-     */
-    async buildServerFilter(hostname, port) {
-        const resolvedHostname = await this.resolveSteamHostname(hostname);
-        return `addr\\${resolvedHostname}:${port}`;
-    }
-
-    /**
-     * Resolves hostnames before passing them to Steam's addr filter.
-     * @param {string} hostname Steam server hostname or IP address.
-     * @returns {Promise<string>} IP address accepted by the Steam API.
-     * @throws {Error} When the hostname cannot be resolved.
-     */
-    async resolveSteamHostname(hostname) {
-        if (net.isIP(hostname)) {
-            return hostname;
-        }
-
-        try {
-            const lookupResult = await this.lookup(hostname, { all: true });
-            const addresses = Array.isArray(lookupResult) ? lookupResult : [lookupResult];
-            const ipv4Address = addresses.find(({ address }) => net.isIP(address) === 4);
-            const resolvedAddress = ipv4Address?.address || addresses[0]?.address;
-
-            if (!resolvedAddress) {
-                throw new CheckError("DNS lookup returned no addresses");
-            }
-
-            return resolvedAddress;
-        } catch (error) {
-            throw checkError`Unable to resolve Steam server hostname "${hostname}": ${error}`;
-        }
-    }
-
-    /**
-     * Return the positive time remaining before a deadline.
-     * @param {number} deadline Absolute deadline in milliseconds.
-     * @returns {number} Remaining milliseconds.
-     */
-    remaining(deadline) {
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) {
-            throw new CheckError("Steam monitor timed out");
-        }
-        return remaining;
-    }
-
-    /**
-     * Bound a non-cancellable system operation without allowing late side effects.
-     * @param {Promise<any>} promise Operation promise.
-     * @param {number} deadline Absolute deadline in milliseconds.
-     * @param {string} message Timeout error message.
-     * @returns {Promise<any>} Operation result.
-     */
-    async withDeadline(promise, deadline, message) {
-        let timeoutID;
-        try {
-            return await Promise.race([
-                promise,
-                new Promise((_, reject) => {
-                    timeoutID = setTimeout(() => reject(new CheckError(message)), this.remaining(deadline));
-                }),
-            ]);
-        } finally {
-            clearTimeout(timeoutID);
-        }
-    }
-}
-
-export { SteamMonitorType };
+                    size: Number(monitor.packet_size),
+                    deadline: seconds,
+                    timeout: Math.min(seconds, PING_PER_REQUEST_TIMEOUT_DEFAULT),
+                })
+            ),
+            Effect.match({ onFailure: (_: CheckFailed) => found, onSuccess: (time) => ({ ...found, ping: time }) })
+        );
+    }),
+});

@@ -1,206 +1,149 @@
-// @ts-nocheck
-
-import { checkedText, CheckError, checkError, hostOf } from "@/server/connection-error";
-import { MonitorType } from "@/server/monitor-types/monitor-type";
-import { log } from "@/server/logger";
-import { UP } from "@/constants";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import mqtt from "mqtt";
+import { UP } from "@/constants";
+import { checkedText, CheckError, checkError } from "@/server/connection-error";
 import { evaluateJsonata } from "@/server/json-query";
-import { ConditionVariable } from "@/server/monitor-conditions/variables";
-import { defaultStringOperators, defaultNumberOperators } from "@/server/monitor-conditions/operators";
+import { evaluateConditions } from "@/server/monitor-conditions/evaluator";
 import { ConditionExpressionGroup } from "@/server/monitor-conditions/expression";
-import { evaluateExpressionGroup } from "@/server/monitor-conditions/evaluator";
+import { checkFailed } from "@/server/monitor-types/check";
+import type { CheckFailed, MonitorCheck } from "@/server/monitor-types/check";
+import { attempt, withConnection } from "@/server/monitor-types/connection";
+import { pending } from "@/server/monitor-types/pending";
 
-class MqttMonitorType extends MonitorType {
-    name = "mqtt";
+/** The other columns stay, so that the message of an up check hides what is private in them. */
+const MqttSettings = Schema.StructWithRest(
+    Schema.Struct({
+        hostname: Schema.NullOr(Schema.String),
+        port: Schema.NullOr(Schema.Number),
+        mqtt_topic: Schema.NullOr(Schema.String),
+        mqtt_username: Schema.NullOr(Schema.String),
+        mqtt_password: Schema.NullOr(Schema.String),
+        mqtt_websocket_path: Schema.NullOr(Schema.String),
+        mqtt_check_type: Schema.NullOr(Schema.String),
+        mqtt_success_message: Schema.NullOr(Schema.String),
+        json_path: Schema.NullOr(Schema.String),
+        expected_value: Schema.NullOr(Schema.String),
+        conditions: Schema.Unknown,
+        timeout: Schema.Number,
+    }),
+    [Schema.Record(Schema.String, Schema.Unknown)]
+);
+type MqttSettings = typeof MqttSettings.Type;
 
-    supportsConditions = true;
-
-    conditionVariables = [
-        new ConditionVariable("topic", defaultStringOperators),
-        new ConditionVariable("message", defaultStringOperators),
-        new ConditionVariable("json_value", defaultStringOperators.concat(defaultNumberOperators)),
-    ];
-
-    /**
-     * @inheritdoc
-     */
-    async check(monitor, heartbeat, server) {
-        const [messageTopic, receivedMessage] = await this.mqttAsync(monitor.hostname, monitor.mqttTopic, {
-            port: monitor.port,
-            username: monitor.mqttUsername,
-            password: monitor.mqttPassword,
-            timeout: (monitor.timeout ?? 20) * 1000,
-            websocketPath: monitor.mqttWebsocketPath,
-        });
-
-        if (monitor.mqttCheckType == null || monitor.mqttCheckType === "") {
-            monitor.mqttCheckType = "keyword";
-        }
-
-        // Check if conditions are defined
-        const conditions = monitor.conditions ? ConditionExpressionGroup.fromMonitor(monitor) : null;
-        const hasConditions = conditions && conditions.children && conditions.children.length > 0;
-
-        if (hasConditions) {
-            await this.checkConditions(monitor, heartbeat, messageTopic, receivedMessage, conditions);
-        } else if (monitor.mqttCheckType === "keyword") {
-            this.checkKeyword(monitor, heartbeat, messageTopic, receivedMessage);
-        } else if (monitor.mqttCheckType === "json-query") {
-            await this.checkJsonQuery(monitor, heartbeat, receivedMessage);
-        } else {
-            throw new CheckError("Unknown MQTT Check Type");
-        }
-    }
-
-    /**
-     * Check using keyword matching
-     * @param {object} monitor Monitor object
-     * @param {object} heartbeat Heartbeat object
-     * @param {string} messageTopic Received MQTT topic
-     * @param {string} receivedMessage Received MQTT message
-     * @returns {void}
-     * @throws {Error} If keyword is not found in message
-     */
-    checkKeyword(monitor, heartbeat, messageTopic, receivedMessage) {
-        if (receivedMessage != null && receivedMessage.includes(monitor.mqttSuccessMessage)) {
-            heartbeat.msg = checkedText(monitor)`Topic: ${messageTopic}; Message: ${receivedMessage}`;
-            heartbeat.status = UP;
-        } else {
-            throw checkError`Message Mismatch - Topic: ${monitor.mqttTopic}; Message: ${receivedMessage}`;
-        }
-    }
-
-    /**
-     * Check using JSONata query
-     * @param {object} monitor Monitor object
-     * @param {object} heartbeat Heartbeat object
-     * @param {string} receivedMessage Received MQTT message
-     * @returns {Promise<void>}
-     */
-    async checkJsonQuery(monitor, heartbeat, receivedMessage) {
-        const parsedMessage = JSON.parse(receivedMessage);
-        const result = await evaluateJsonata(monitor.jsonPath, parsedMessage);
-
-        if (result?.toString() === monitor.expectedValue) {
-            heartbeat.msg = "Message received, expected value is found";
-            heartbeat.status = UP;
-        } else {
-            throw checkError`Message received but value is not equal to expected value, value was: [${result}]`;
-        }
-    }
-
-    /**
-     * Check using conditions system
-     * @param {object} monitor Monitor object
-     * @param {object} heartbeat Heartbeat object
-     * @param {string} messageTopic Received MQTT topic
-     * @param {string} receivedMessage Received MQTT message
-     * @param {ConditionExpressionGroup} conditions Parsed conditions
-     * @returns {Promise<void>}
-     */
-    async checkConditions(monitor, heartbeat, messageTopic, receivedMessage, conditions) {
-        let jsonValue = null;
-
-        // Parse JSON and extract value if jsonPath is defined
-        if (monitor.jsonPath) {
-            try {
-                const parsedMessage = JSON.parse(receivedMessage);
-                jsonValue = await evaluateJsonata(monitor.jsonPath, parsedMessage);
-            } catch (e) {
-                // JSON parsing failed, jsonValue remains null
-            }
-        }
-
-        const conditionData = {
-            topic: messageTopic,
-            message: receivedMessage,
-            json_value: jsonValue?.toString() ?? "",
-        };
-
-        const conditionsResult = evaluateExpressionGroup(conditions, conditionData);
-
-        if (conditionsResult) {
-            heartbeat.msg = checkedText(monitor)`Topic: ${messageTopic}; Message: ${receivedMessage}`;
-            heartbeat.status = UP;
-        } else {
-            throw checkError`Conditions not met - Topic: ${messageTopic}; Message: ${receivedMessage}`;
-        }
-    }
-
-    /**
-     * Connect to MQTT Broker, subscribe to topic and receive message as String
-     * @param {string} hostname Hostname / address of machine to test
-     * @param {string} topic MQTT topic
-     * @param {object} options MQTT options. Contains port, username,
-     * password, websocketPath and timeout
-     * @returns {Promise<string>} Received MQTT message
-     */
-    mqttAsync(hostname, topic, options = {}) {
-        return new Promise((resolve, reject) => {
-            const { port, username, password, websocketPath, timeout = 20_000 } = options;
-
-            // Adds MQTT protocol to the hostname if not already present
-            if (!/^(?:http|mqtt|ws)s?:\/\//.test(hostname)) {
-                hostname = "mqtt://" + hostname;
-            }
-
-            // Construct the URL based on protocol
-            let mqttUrl = `${hostname}:${port}`;
-            if (hostname.startsWith("ws://") || hostname.startsWith("wss://")) {
-                if (websocketPath && !websocketPath.startsWith("/")) {
-                    mqttUrl = `${hostname}:${port}/${websocketPath || ""}`;
-                } else {
-                    mqttUrl = `${hostname}:${port}${websocketPath || ""}`;
-                }
-            }
-
-            log.debug(this.name, `MQTT connecting to ${hostOf(mqttUrl)}`);
-
-            const client = mqtt.connect(mqttUrl, {
-                username,
-                password,
-                clientId: "iglo-monitor_" + Math.random().toString(16).substr(2, 8),
-                connectTimeout: timeout,
-                reconnectPeriod: 0,
-            });
-            let settled = false;
-            let timeoutID;
-            const finish = (error, value) => {
-                if (settled) {
-                    return;
-                }
-                settled = true;
-                clearTimeout(timeoutID);
-                client.end(true);
-                error ? reject(error) : resolve(value);
-            };
-            timeoutID = setTimeout(() => {
-                log.debug(this.name, "MQTT timeout triggered");
-                finish(new CheckError("Timeout, Message not received"));
-            }, timeout);
-
-            client.on("connect", () => {
-                log.debug(this.name, "MQTT connected");
-
-                try {
-                    client.subscribe(topic, () => {
-                        log.debug(this.name, "MQTT subscribed to topic");
-                    });
-                } catch (e) {
-                    finish(new CheckError("Cannot subscribe topic"));
-                }
-            });
-
-            client.on("error", (error) => {
-                finish(error);
-            });
-
-            client.on("message", (messageTopic, message) => {
-                finish(null, [messageTopic, message.toString("utf8")]);
-            });
-        });
-    }
+interface Message {
+    readonly topic: string;
+    readonly text: string;
 }
 
-export { MqttMonitorType };
+function addressOf({ hostname, port, mqtt_websocket_path }: MqttSettings) {
+    const host = /^(?:http|mqtt|ws)s?:\/\//.test(String(hostname)) ? String(hostname) : `mqtt://${hostname}`;
+    const path = /^wss?:\/\//.test(host) ? (mqtt_websocket_path ?? "") : "";
+    return `${host}:${port}${path === "" || path.startsWith("/") ? path : `/${path}`}`;
+}
+
+/** Connects at once. The first message settles the outcome. */
+function openClient(settings: MqttSettings) {
+    const timeoutMs = settings.timeout * 1000;
+    const { outcome, succeed, fail } = pending<Message>();
+    const client = mqtt.connect(addressOf(settings), {
+        ...(settings.mqtt_username !== null && { username: settings.mqtt_username }),
+        ...(settings.mqtt_password !== null && { password: settings.mqtt_password }),
+        clientId: `iglo-monitor_${Math.random().toString(16).slice(2, 10)}`,
+        connectTimeout: timeoutMs,
+        reconnectPeriod: 0,
+    });
+    client.on("connect", () => {
+        const { mqtt_topic } = settings;
+        if (mqtt_topic === null) {
+            fail(new CheckError("Cannot subscribe topic"));
+        } else {
+            // Bug #641: the library says in the callback that it refuses a topic.
+            client.subscribe(mqtt_topic, () => {});
+        }
+    });
+    client.on("error", fail);
+    client.on("message", (topic, message) => {
+        succeed({ topic, text: message.toString("utf8") });
+    });
+    return { client, outcome };
+}
+
+const receive = (settings: MqttSettings) => {
+    const timeoutMs = settings.timeout * 1000;
+    return withConnection(
+        {
+            name: "MQTT",
+            open: Effect.try({ try: () => openClient(settings), catch: checkFailed }),
+            cut: ({ client }) => void client.end(true),
+        },
+        timeoutMs,
+        ({ outcome }) =>
+            outcome.pipe(
+                Effect.timeoutOrElse({
+                    duration: timeoutMs,
+                    orElse: () => Effect.fail(checkFailed(new CheckError("Timeout, Message not received"))),
+                })
+            )
+    );
+};
+
+/** The value of the JSON query in a message. */
+const queryMessage = (path: string | null, text: string) =>
+    attempt<unknown>(() => {
+        const parsed: unknown = JSON.parse(text);
+        // The library refuses an empty setting itself.
+        return evaluateJsonata((path ?? undefined) as string, parsed);
+    });
+
+/** Whether the message is right. Fails if it is not, and returns what an up monitor shows. */
+const judge = Effect.fnUntraced(function* (
+    settings: MqttSettings,
+    { topic, text }: Message
+): Effect.fn.Return<string, CheckFailed> {
+    const { mqtt_topic, mqtt_success_message, json_path, expected_value } = settings;
+    const shown = checkedText(settings)`Topic: ${topic}; Message: ${text}`;
+
+    const conditions = yield* Effect.try({
+        try: () => ConditionExpressionGroup.fromMonitor(settings),
+        catch: checkFailed,
+    });
+    if (conditions !== null && conditions.children.length > 0) {
+        // A message that is not JSON has an empty value.
+        const value = json_path ? yield* Effect.orElseSucceed(queryMessage(json_path, text), () => null) : null;
+        const found = { topic, message: text, json_value: value === null || value === undefined ? "" : String(value) };
+        const isMet = yield* Effect.mapError(Effect.fromResult(evaluateConditions(conditions, found)), checkFailed);
+        return isMet ? shown : yield* checkFailed(checkError`Conditions not met - Topic: ${topic}; Message: ${text}`);
+    }
+
+    const checkType = settings.mqtt_check_type || "keyword";
+    if (checkType === "keyword") {
+        // An empty setting is looked for as "undefined".
+        return text.includes(String(mqtt_success_message ?? undefined))
+            ? shown
+            : yield* checkFailed(checkError`Message Mismatch - Topic: ${mqtt_topic}; Message: ${text}`);
+    }
+    if (checkType === "json-query") {
+        const value = yield* queryMessage(json_path, text);
+        // No value is right if none is expected.
+        const found = value === null || value === undefined ? null : String(value);
+        return found === expected_value
+            ? "Message received, expected value is found"
+            : yield* checkFailed(
+                  checkError`Message received but value is not equal to expected value, value was: [${value}]`
+              );
+    }
+    return yield* checkFailed(new CheckError("Unknown MQTT Check Type"));
+});
+
+/** Waits for the first message of a topic. */
+export const mqttCheck: MonitorCheck<MqttSettings> = {
+    config: MqttSettings,
+    check: Effect.fnUntraced(function* (settings, memory) {
+        const message = yield* Effect.scoped(receive(settings));
+        if (!settings.mqtt_check_type) {
+            memory.mqttCheckType = "keyword";
+        }
+        return { status: UP, msg: yield* judge(settings, message) };
+    }),
+};

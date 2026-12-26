@@ -1,13 +1,12 @@
-// @ts-nocheck
 import { expect, test } from "@playwright/test";
-import { url as serverUrl } from "../../config/playwright.config.ts";
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import { url as serverUrl } from "../../config/playwright.config";
 
 /**
- * @param {TestInfo} testInfo Test info
- * @param {Page} page Page
- * @returns {Promise<void>}
+ * @param testInfo Test info
+ * @param page Page
  */
-export async function screenshot(testInfo, page) {
+export async function screenshot(testInfo: TestInfo, page: Page): Promise<void> {
     const screenshot = await page.screenshot();
     await testInfo.attach("screenshot", {
         body: screenshot,
@@ -18,20 +17,18 @@ export async function screenshot(testInfo, page) {
 /**
  * Waits for what the page shows once the server has checked a password, or hashed one or an API key. That is slow on
  * purpose, and much slower on a busy machine, so it does not count against the time limit of the test.
- * @param {Locator} locator What the page shows then
- * @returns {Promise<void>}
+ * @param locator What the page shows then
  */
-export async function expectAfterPassword(locator) {
+export async function expectAfterPassword(locator: Locator): Promise<void> {
     const timeout = 30_000;
     test.setTimeout(test.info().timeout + timeout);
     await expect(locator).toBeVisible({ timeout });
 }
 
 /**
- * @param {Page} page Page
- * @returns {Promise<void>}
+ * @param page Page
  */
-export async function login(page) {
+export async function login(page: Page): Promise<void> {
     // Login
     await page.getByPlaceholder("Username").click();
     await page.getByPlaceholder("Username").fill("admin");
@@ -44,19 +41,17 @@ export async function login(page) {
 
 /**
  * Turns off smooth scrolling. A click can miss its link while the page still moves, and nothing happens then.
- * @param {Page} page Page
- * @returns {Promise<void>}
+ * @param page Page
  */
-export async function stopSmoothScrolling(page) {
+export async function stopSmoothScrolling(page: Page): Promise<void> {
     await page.emulateMedia({ reducedMotion: "reduce" });
 }
 
 /**
  * Opens the form for a new monitor through the links of the app, without a reload.
- * @param {Page} page Page
- * @returns {Promise<void>}
+ * @param page Page
  */
-export async function openAddFormInApp(page) {
+export async function openAddFormInApp(page: Page): Promise<void> {
     await stopSmoothScrolling(page);
     await page.getByRole("link", { name: "Dashboard" }).first().click();
     await expect(page).toHaveURL(/\/dashboard$/);
@@ -65,18 +60,17 @@ export async function openAddFormInApp(page) {
 
 /**
  * Clicks a link of the details page once that page has slid in. Until then the link moves, and a click can miss it.
- * @param {Page} page Page
- * @param {string} name Name of the link, such as Edit or Clone
- * @returns {Promise<void>}
+ * @param page Page
+ * @param name Name of the link, such as Edit or Clone
  */
-export async function openFromDetails(page, name) {
+export async function openFromDetails(page: Page, name: string): Promise<void> {
     const link = page.getByRole("link", { name, exact: true });
     await expect(link).toBeVisible();
     await expect(page.locator(".slide-fade-enter-active")).toHaveCount(0);
     await link.click();
 }
 
-export async function createManualMonitor(page, name) {
+export async function createManualMonitor(page: Page, name: string): Promise<void> {
     await page.goto("./add");
     await page.getByTestId("monitor-type-select").selectOption("manual");
     await page.getByTestId("friendly-name-input").fill(name);
@@ -84,17 +78,17 @@ export async function createManualMonitor(page, name) {
     await page.waitForURL("/dashboard/*");
 }
 
-export async function selectAffectedMonitor(page, name) {
+export async function selectAffectedMonitor(page: Page, name: string): Promise<void> {
     await page.locator("#affected_monitors").locator("..").click();
     await page.getByRole("option", { name, exact: true }).click();
 }
 
 /**
  * Makes a request to the server to take a snapshot of the SQLite database.
- * @param {Page|null} page Page
- * @returns {Promise<Response>} Promise of response from snapshot request.
+ * @param page Page
+ * @returns Promise of response from snapshot request.
  */
-export async function takeSqliteSnapshot(page = null) {
+export async function takeSqliteSnapshot(page: Page | null = null) {
     if (page) {
         return page.goto("./_e2e/take-sqlite-snapshot");
     } else {
@@ -104,8 +98,8 @@ export async function takeSqliteSnapshot(page = null) {
 
 /**
  * Makes a request to the server to restore the snapshot of the SQLite database.
- * @returns {Promise<Response>} Promise of response from restoration request.
+ * @returns Promise of response from restoration request.
  */
-export async function restoreSqliteSnapshot() {
+export async function restoreSqliteSnapshot(): Promise<Response> {
     return fetch(`${serverUrl}/_e2e/restore-sqlite-snapshot`);
 }
