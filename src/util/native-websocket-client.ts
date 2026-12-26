@@ -155,7 +155,7 @@ class NativeWebSocketClient {
     private handleMessage(raw: string) {
         let message: ServerMessage;
         try {
-            // oxlint-disable-next-line typescript/no-unsafe-assignment -- The server checks what it sends against this type.
+            // oxlint-disable-next-line typescript/no-unsafe-assignment -- Assumes a frame of the iglo.monitor server; its fields are not checked.
             message = JSON.parse(raw);
         } catch (error) {
             console.error("Invalid WebSocket message", error);

@@ -188,7 +188,7 @@ function registerSocketHandlers(store: SocketStore) {
     });
 
     socket.on("certInfo", (monitorID, data) => {
-        // oxlint-disable-next-line typescript/no-unsafe-assignment -- The server sends its own type as text.
+        // oxlint-disable-next-line typescript/no-unsafe-assignment -- Assumes the stored JSON was written by the app; nothing checks it.
         store.tlsInfoList[monitorID] = JSON.parse(data);
     });
 
