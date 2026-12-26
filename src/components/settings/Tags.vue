@@ -60,7 +60,7 @@ export default {
     data() {
         return {
             processing: false,
-            tagsList: null,
+            tagsList: /** @type {Array<import("@/wire/events").Tag> | null} */ (null),
             deletingTag: null,
         };
     },

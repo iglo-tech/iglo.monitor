@@ -16,7 +16,7 @@ import snmp from "net-snmp";
 import { grpcKeywordCheck } from "@/server/monitor-types/grpc";
 import { mongodbCheck } from "@/server/monitor-types/mongodb";
 import { mqttCheck } from "@/server/monitor-types/mqtt";
-import { MysqlMonitorType } from "@/server/monitor-types/mysql";
+import { mysqlCheck } from "@/server/monitor-types/mysql";
 import { postgresCheck } from "@/server/monitor-types/postgres";
 import { redisCheck } from "@/server/monitor-types/redis";
 import { smtpCheck } from "@/server/monitor-types/smtp";
@@ -541,7 +541,7 @@ describe("monitor provider timeout cleanup", () => {
             databaseQuery: "SELECT 1",
         });
         try {
-            await expectProviderStop(monitor, () => new MysqlMonitorType().check(monitor, {}), fixture);
+            await expectProviderStop(monitor, () => asClass(mysqlCheck).check(monitor, {}), fixture);
         } finally {
             await fixture.close();
         }

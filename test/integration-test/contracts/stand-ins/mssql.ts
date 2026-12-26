@@ -2,7 +2,7 @@
 import type { Socket } from "bun";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 
-export const packetType = { reply: 4, login: 0x10, prelogin: 0x12 } as const;
+export const packetType = { reply: 4, cancel: 6, login: 0x10, prelogin: 0x12 } as const;
 export const encryption = { on: 1, notSupported: 2 } as const;
 const headerLength = 8;
 
@@ -24,6 +24,9 @@ export function done(count = 0) {
     token.writeUInt32LE(count, 5);
     return token;
 }
+
+const cancelled = done();
+cancelled.writeUInt16LE(0x20, 1);
 
 function withLength(token: number, ...parts: Array<Buffer>) {
     const body = Buffer.concat(parts);
@@ -67,7 +70,15 @@ function preloginReply(mode: number) {
     return Buffer.from([0, 0, 11, 0, 6, 1, 0, 17, 0, 1, 0xff, 16, 0, 0, 0, 0, 0, mode]);
 }
 
-type Options = { login?: Buffer; answer?: Buffer; mode?: number };
+type Options = {
+    login?: Buffer;
+    answer?: Buffer;
+    mode?: number;
+    /** The query of a monitor gets no answer. A frozen server does not confirm that the client gives it up either. */
+    silence?: "query" | "frozen";
+    /** Milliseconds before a login is answered. */
+    loginDelay?: number;
+};
 
 const listeners: Array<{ stop: (closeConnections?: boolean) => void }> = [];
 
@@ -105,6 +116,8 @@ export function startServer({
     login = loginAccepted,
     answer = result([""], ["1"]),
     mode = encryption.notSupported,
+    silence,
+    loginDelay = 0,
 }: Options = {}) {
     const received: Array<{ type: number; body: Buffer }> = [];
     const local = { hostname: "127.0.0.1", port: 0 };
@@ -115,8 +128,18 @@ export function startServer({
         } else {
             // Before its first query the client sends the settings of the connection, and a query to test it.
             const isSetup = ["set ansi_nulls on", "SELECT 1;"].some((text) => message.body.includes(ucs2(text)));
-            const body = message.type === packetType.login ? login : answer;
-            socket.write(packet(packetType.reply, isSetup ? done() : body));
+            const isLogin = message.type === packetType.login;
+            if (message.type === packetType.cancel) {
+                if (silence !== "frozen") {
+                    // The end of the query, and then the confirmation.
+                    socket.write(packet(packetType.reply, done()));
+                    socket.write(packet(packetType.reply, cancelled));
+                }
+            } else if (isLogin) {
+                setTimeout(() => socket.write(packet(packetType.reply, login)), loginDelay);
+            } else if (silence === undefined || isSetup) {
+                socket.write(packet(packetType.reply, isSetup ? done() : answer));
+            }
         }
     };
     const secure = Bun.listen<PacketReader>({

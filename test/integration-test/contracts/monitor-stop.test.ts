@@ -69,6 +69,8 @@ const databases: Array<[string, (port: number) => string]> = [
     ["postgres", (port) => `postgres://user:pass@127.0.0.1:${port}/shop`],
     ["redis", (port) => `redis://127.0.0.1:${port}`],
     ["redis", (port) => `rediss://127.0.0.1:${port}`],
+    ["mysql", (port) => `mysql://user@127.0.0.1:${port}/shop`],
+    ["sqlserver", (port) => `Server=127.0.0.1,${port};Database=shop;User Id=user;Password=pass;Encrypt=false`],
 ];
 
 test.concurrent("a pause ends a running check of a database at once", async () => {
@@ -100,12 +102,22 @@ test.concurrent("a pause ends a running command of a MongoDB check at once", asy
     });
 });
 
-test.concurrent("a pause does not wait for a MongoDB server without a greeting, which is left at the timeout", async () => {
+// Their drivers cannot be reached before the server has greeted them.
+test.concurrent.each([
+    ["mongodb", (port: number) => ({ databaseConnectionString: `mongodb://127.0.0.1:${port}/shop` })],
+    [
+        "oracledb",
+        (port: number) => ({
+            databaseConnectionString: `127.0.0.1:${port}/shop`,
+            basic_auth_user: "user",
+            basic_auth_pass: "pass",
+        }),
+    ],
+])("a pause does not wait for a %s server without a greeting, which is left at the timeout", async (type, address) => {
     using target = new StandIn();
     const { server, client } = await ContractServer.startWithAdmin();
     await server.during(async () => {
-        const databaseConnectionString = `mongodb://127.0.0.1:${target.port}/shop`;
-        const { id } = await add(client, { type: "mongodb", databaseConnectionString, timeout: 4 });
+        const { id } = await add(client, { type, ...address(target.port), timeout: 4 });
         await until(() => target.accepted > 0, "the check");
 
         expect(record(await within(2, () => client.request("pauseMonitor", id))).ok).toBe(true);
@@ -143,8 +155,11 @@ for (const [name, values, connections] of [
 
 // This type cannot be told to stop yet.
 const uncancellable = (port: number) => ({
-    type: "mysql",
-    databaseConnectionString: `mysql://user:pass@127.0.0.1:${port}/shop`,
+    type: "gamedig",
+    game: "minecraft",
+    hostname: "127.0.0.1",
+    port,
+    gamedigGivenPortOnly: true,
 });
 
 test.concurrent("a pause does not wait for a check that cannot be ended, and its late result is dropped", async () => {

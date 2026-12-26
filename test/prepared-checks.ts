@@ -39,6 +39,9 @@ interface Settings {
     readonly invertKeyword?: unknown;
     readonly kafkaProducerSsl?: unknown;
     readonly kafkaProducerAllowAutoTopicCreation?: unknown;
+    readonly radiusPassword?: unknown;
+    readonly basic_auth_user?: unknown;
+    readonly basic_auth_pass?: unknown;
 }
 
 const columnsOf = (monitor: Settings) => ({
@@ -75,6 +78,9 @@ const columnsOf = (monitor: Settings) => ({
     invert_keyword: Boolean(monitor.invertKeyword),
     kafka_producer_ssl: Boolean(monitor.kafkaProducerSsl),
     kafka_producer_allow_auto_topic_creation: Boolean(monitor.kafkaProducerAllowAutoTopicCreation),
+    radius_password: monitor.radiusPassword ?? null,
+    basic_auth_user: monitor.basic_auth_user ?? null,
+    basic_auth_pass: monitor.basic_auth_pass ?? null,
 });
 
 /** Runs a rewritten type as the old ones ran: it fills in the beat, and fails with the error of the driver. */

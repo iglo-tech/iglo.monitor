@@ -65,7 +65,7 @@ async function save(
     realtime.initialize = (socket) => {
         sockets.push(socket);
         settingsSocketHandler(socket, repositories, realtime, server, settings);
-        socket.emit("ready");
+        socket.send({ type: "event", event: "ready", args: [] });
     };
     const http = Bun.serve<ConnectionData>({
         hostname: "127.0.0.1",

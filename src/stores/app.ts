@@ -11,6 +11,7 @@ import { getDevBaseURL } from "@/util/dev-base-url";
 import { i18n } from "@/i18n";
 
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
+import type { Heartbeat } from "@/wire/events";
 
 const toast = useToast();
 const env = process.env.NODE_ENV || "production";
@@ -62,7 +63,7 @@ export const useAppStore = defineStore("app", {
             errorMessage: "",
             currentPassword: "",
         },
-        emitter: createEventEmitter(),
+        emitter: createEventEmitter<{ newImportantHeartbeat: Heartbeat }>(),
     }),
 
     getters: {

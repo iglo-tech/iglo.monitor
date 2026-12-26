@@ -99,6 +99,8 @@ export function expectNoSecret(server: ContractServer, result: unknown, secrets:
 type Handlers = {
     open?: (socket: Socket<undefined>) => void;
     data?: (socket: Socket<undefined>, data: Buffer) => void;
+    /** With it, the server only speaks TLS. */
+    tls?: { key: string; cert: string };
 };
 
 /** A TCP server on a free port. Without handlers it accepts a connection and never says anything. */
@@ -107,10 +109,11 @@ export class StandIn implements Disposable {
     readonly #open = new Set<Socket<undefined>>();
     readonly #listener: TCPSocketListener<undefined>;
 
-    constructor({ open, data }: Handlers = {}) {
+    constructor({ open, data, tls }: Handlers = {}) {
         this.#listener = Bun.listen<undefined>({
             hostname: "127.0.0.1",
             port: 0,
+            ...(tls && { tls }),
             socket: {
                 open: (socket) => {
                     this.accepted += 1;

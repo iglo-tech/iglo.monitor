@@ -21,6 +21,10 @@ interface Driver<Connection> {
 
 export const failed = (cause: unknown) => new CheckFailed({ message: errorMessage(cause), cause });
 
+/** The code that a driver gives an error. */
+export const errorCode = (error: unknown) =>
+    error instanceof Error && "code" in error ? String(error.code) : undefined;
+
 /** A call of a driver. Its error stays as it is, because `describeConnectionError` needs it. */
 export const attempt = <A>(call: (signal: AbortSignal) => PromiseLike<A>) =>
     Effect.tryPromise({ try: call, catch: failed });

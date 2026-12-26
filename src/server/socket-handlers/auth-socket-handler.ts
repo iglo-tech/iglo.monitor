@@ -6,7 +6,7 @@ import type { ManagedRuntime } from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { createSession, findSession, login } from "@/server/auth";
-import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
+import type { BunRealtimeAdapter, Emitter } from "@/server/bun-websocket-server";
 import {
     sendAPIKeyList,
     sendDockerHostList,
@@ -34,19 +34,19 @@ import type { Settings } from "@/server/settings";
 import { clearTwoFAState, consumeToken } from "@/server/socket-handlers/two-factor-socket-handler";
 import type { TwoFactorSocket } from "@/server/socket-handlers/two-factor-socket-handler";
 import { isReplyFunction, onOpenRequest } from "@/server/socket-session";
-import type { SessionRuntime } from "@/server/socket-session";
+import type { AnswerCheck, SessionRuntime } from "@/server/socket-session";
 
-type AuthSocket = TwoFactorSocket & {
-    on(event: string, listener: (...args: Array<unknown>) => Promise<void> | void): void;
-    readonly id: string;
-    readonly rooms: ReadonlySet<number | string | null>;
-    userID: number | null;
-    sessionID: string | null;
-    join(room: number | string): void;
-    leave(room: number | string | null): void;
-    disconnect(): void;
-    emit(event: string, ...args: Array<unknown>): void;
-};
+type AuthSocket = Emitter &
+    TwoFactorSocket & {
+        on(event: string, listener: (...args: Array<unknown>) => Promise<void> | void): void;
+        readonly id: string;
+        readonly rooms: ReadonlySet<number | string | null>;
+        userID: number | null;
+        sessionID: string | null;
+        join(room: number | string): void;
+        leave(room: number | string | null): void;
+        disconnect(): void;
+    };
 
 /** What a login sends. Every wrong value gets the reply of a wrong password. */
 const Credentials = Schema.Struct({
@@ -228,7 +228,11 @@ export function authSocketHandler(
     // Without credentials, or without a function for the reply, it does nothing and says nothing.
     socket.on("login", (credentials: unknown, reply: unknown) =>
         credentials && isReplyFunction(reply)
-            ? runtime.runPromise(Effect.map(answerLogin(credentials), (answer) => reply(answer)))
+            ? runtime.runPromise(
+                  Effect.map(answerLogin(credentials), (answer) =>
+                      reply(answer satisfies AnswerCheck<"login", typeof answer>)
+                  )
+              )
             : undefined
     );
 

@@ -25,9 +25,9 @@ import { grpcKeywordCheck } from "@/server/monitor-types/grpc";
 import { kafkaProducerCheck } from "@/server/monitor-types/kafka-producer";
 import { mongodbCheck } from "@/server/monitor-types/mongodb";
 import { mqttCheck } from "@/server/monitor-types/mqtt";
-import { MssqlMonitorType } from "@/server/monitor-types/mssql";
-import { MysqlMonitorType } from "@/server/monitor-types/mysql";
-import { OracleDbMonitorType } from "@/server/monitor-types/oracledb";
+import { mssqlCheck } from "@/server/monitor-types/mssql";
+import { mysqlCheck } from "@/server/monitor-types/mysql";
+import { oracledbCheck } from "@/server/monitor-types/oracledb";
 import { postgresCheck } from "@/server/monitor-types/postgres";
 import { rabbitMqCheck } from "@/server/monitor-types/rabbitmq";
 import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
@@ -164,10 +164,10 @@ const defaults = {
 const databases: Array<[Checked, string, () => number, string]> = [
     [asClass(redisCheck), "redis", () => ports.redis, "failed"],
     [asClass(postgresCheck), "postgres", () => ports.postgres, "28P01"],
-    [new MysqlMonitorType(), "mysql", () => ports.mysql, "ER_ACCESS_DENIED_ERROR"],
+    [asClass(mysqlCheck), "mysql", () => ports.mysql, "ER_ACCESS_DENIED_ERROR"],
     [asClass(mongodbCheck), "mongodb", () => 1, "ECONNREFUSED"],
-    [new MssqlMonitorType(), "mssql", () => 1, "config.server"],
-    [new OracleDbMonitorType(), "oracle", () => 1, "NJS-"],
+    [asClass(mssqlCheck), "mssql", () => 1, "config.server"],
+    [asClass(oracledbCheck), "oracle", () => 1, "NJS-"],
 ];
 
 describe.each(databases)("connection string %#", (type, scheme, port, reason) => {
@@ -221,9 +221,9 @@ test.each(databases)("an address that the driver misreads is not repeated %#", a
 });
 
 test.each([
-    [new MysqlMonitorType(), "mysql://localhost:1?a@127.0.0.1:1/x", 'has an "@" after a "?"'],
+    [asClass(mysqlCheck), "mysql://localhost:1?a@127.0.0.1:1/x", 'has an "@" after a "?"'],
     [asClass(mongodbCheck), "mongodb://localhost:x=y", "mongodb://host:port/database, with user:password@"],
-    [new OracleDbMonitorType(), "localhost/x#y", "host:port/service, without a user name and password (NJS-515)"],
+    [asClass(oracledbCheck), "localhost/x#y", "host:port/service, without a user name and password (NJS-515)"],
 ])("an address that cannot be read is explained %#", async (type, databaseConnectionString, text) => {
     const settings = { ...defaults, databaseConnectionString };
     const { reason } = await outcomeOf(() => type.check(settings, {}, {}), settings);
@@ -238,14 +238,14 @@ test.each([
     ['mysql://me@127.0.0.1:1/x?ssl={"minVersion":"TLSv1.2"}', "ECONNREFUSED"],
 ])("the MySQL address %s ends with an error about: %s", async (databaseConnectionString, text) => {
     const settings = { ...defaults, databaseConnectionString };
-    const { reason } = await outcomeOf(() => new MysqlMonitorType().check(settings, {}, {}), settings);
+    const { reason } = await outcomeOf(() => asClass(mysqlCheck).check(settings, {}, {}), settings);
     expect(reason).toContain(text);
 });
 
 test.each(["&", "#", "&a=", "%"])("TLS settings with an unencoded %s are explained and not repeated", async (sign) => {
     const databaseConnectionString = `mysql://me@127.0.0.1:1/x?ssl={"passphrase":"Walrus${sign}Quokka99"`;
     const settings = { ...defaults, databaseConnectionString };
-    const { reason, printed } = await outcomeOf(() => new MysqlMonitorType().check(settings, {}, {}), settings);
+    const { reason, printed } = await outcomeOf(() => asClass(mysqlCheck).check(settings, {}, {}), settings);
     expect(reason).toContain('The "ssl" option of the connection string is not valid JSON');
     expect(reason + printed.join("")).not.toMatch(/Walrus|Quokka/);
 });
@@ -260,7 +260,7 @@ test.each([
     ['ssl={}&ssl={"passphrase":"Walrus', "ECONNREFUSED"],
 ])("an option that cannot be used is not repeated: %s", async (option, text) => {
     const settings = { ...defaults, databaseConnectionString: `mysql://me@127.0.0.1:1/x?${option}` };
-    const { reason, printed } = await outcomeOf(() => new MysqlMonitorType().check(settings, {}, {}), settings);
+    const { reason, printed } = await outcomeOf(() => asClass(mysqlCheck).check(settings, {}, {}), settings);
     expect(reason).toContain(text);
     expect(reason + printed.join("")).not.toContain("Walrus");
 });
@@ -273,7 +273,7 @@ const split = ["#", "/", "?"].flatMap((sign) => [
 test.each([
     [asClass(redisCheck), "redis"],
     [asClass(postgresCheck), "postgres"],
-    [new MysqlMonitorType(), "mysql"],
+    [asClass(mysqlCheck), "mysql"],
     [asClass(mongodbCheck), "mongodb"],
     [asClass(mongodbCheck), "mongodb+srv"],
 ])("a part of the password that the driver takes for the host is not shown %#", async (type, scheme) => {
@@ -297,12 +297,12 @@ test.each<[Checked, () => string, string]>([
     [asClass(postgresCheck), () => `postgres://me:p@/x?host=/nonexistent/a@b`, "ENOENT"],
     [asClass(redisCheck), () => `redis://me:p@127.0.0.1:${ports.redis}?note=a@b`, "WRONGPASS"],
     [asClass(redisCheck), () => `redis://me:p@127.0.0.1:${ports.redis}/0#a@b`, "WRONGPASS"],
-    [new MysqlMonitorType(), () => `mysql://me:p@127.0.0.1:${ports.mysql}/a@b`, "ER_ACCESS_DENIED_ERROR"],
+    [asClass(mysqlCheck), () => `mysql://me:p@127.0.0.1:${ports.mysql}/a@b`, "ER_ACCESS_DENIED_ERROR"],
     [asClass(mongodbCheck), () => "mongodb://me:p@127.0.0.1:1,127.0.0.1:2/a@b", "ECONNREFUSED"],
 ])("an address with an @ that the driver can read is still used %#", async (type, address, answer) => {
     const settings = { ...defaults, databaseConnectionString: address() };
-    const { failure } = await outcomeOf(() => type.check(settings, {}, {}), settings);
-    expect(Bun.inspect(failure)).toContain(answer);
+    const { failure, reason } = await outcomeOf(() => type.check(settings, {}, {}), settings);
+    expect(Bun.inspect(failure) + reason).toContain(answer);
 });
 
 test.each([
