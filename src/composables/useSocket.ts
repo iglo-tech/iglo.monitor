@@ -6,7 +6,7 @@ import { router } from "@/router";
 import type { AppState } from "@/stores/app-state";
 import { getDevBaseURL } from "@/util/dev-base-url";
 import { getToastSuccessTimeout, getToastErrorTimeout } from "@/util-frontend";
-import type { Answer, Monitor, RequestName, Requests, ServerEvents } from "@/wire/events";
+import type { Answer, AnsweredName, Monitor, RequestName, Requests, ServerEvents } from "@/wire/events";
 
 const toast = useToast();
 
@@ -27,7 +27,7 @@ interface PageSocket {
         event: Name,
         ...args: [...args: Requests[Name]["args"], reply?: (answer: Answer<Name>) => void]
     ): void;
-    request<Name extends RequestName>(
+    request<Name extends AnsweredName>(
         event: Name,
         args: Requests[Name]["args"]
     ): Promise<{ reply: Answer<Name> } | { lost: "unsent" | "unanswered" }>;

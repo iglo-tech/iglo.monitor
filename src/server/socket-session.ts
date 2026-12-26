@@ -6,7 +6,15 @@ import * as Schema from "effect/Schema";
 import { describeFailure } from "@/server/listener-failure";
 import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
-import type { Answer, NoticeName, RefusalOf, Refusal as RefusalReply, RequestName, Requests } from "@/wire/events";
+import type {
+    Answer,
+    NoticeName,
+    OpenName,
+    RefusalOf,
+    Refusal as RefusalReply,
+    RequestName,
+    Requests,
+} from "@/wire/events";
 import type { KeysOf, Matches } from "@/wire/matches";
 
 /** An event that the server does not carry out. The client reads the message. */
@@ -82,9 +90,12 @@ type ArgumentsMatch<Name extends RequestName, Args extends Arguments> = [Request
     ? true
     : false;
 
+/** `onRequest` gives `ok` to a result that has none. */
+type WithOk<Sent> = Sent extends { ok: boolean } ? Sent : Omit<Sent, "ok"> & { ok: boolean };
+
 /** A result that has its own `ok` can also be a refusal, so it is compared with the whole reply. */
 type ReplyMatches<Name extends RequestName, Sent, Refused> =
-    "ok" extends KeysOf<Sent> ? Matches<Answer<Name>, Sent | Refused> : Matches<Requests[Name]["reply"], Sent>;
+    "ok" extends KeysOf<Sent> ? Matches<Answer<Name>, Refused | WithOk<Sent>> : Matches<Requests[Name]["reply"], Sent>;
 
 /** A field that no handler has, so the compiler names it where an event differs from `src/wire/events.ts`. */
 interface Differs<Part extends "arguments" | "refusal" | "reply"> {
@@ -252,7 +263,7 @@ export function onNotice<Args extends Arguments, A, R>(
  * Registers an event that every client may send, also without a login. `handle` checks the arguments and returns the
  * whole reply. A missing function for the reply is an error only after the work, as in `onRequest`.
  */
-export function onOpenRequest<Name extends RequestName, Sent, R>(
+export function onOpenRequest<Name extends OpenName, Sent, R>(
     runtime: SessionRuntime<R>,
     socket: ListeningSocket,
     { event, count }: { readonly event: Name; readonly count: Requests[Name]["args"]["length"] },

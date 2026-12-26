@@ -3,7 +3,8 @@
  *
  * The server's types are checked against these, so a field that is missing, extra or renamed on one side does not
  * compile. The server gives the columns of its database no type, because an imported database can hold anything in them.
- * Here they have the type that iglo.monitor stores, because the page cannot do anything useful with another one.
+ * Only for these the types here say less than the server's: they have what iglo.monitor stores, because the page cannot do
+ * anything useful with another value.
  */
 
 /** SQLite treats "5" and 5 as the same ID. `null` is the ID of nothing. */
@@ -43,16 +44,18 @@ export interface MonitorTag {
     color: string;
 }
 
+/** A new heartbeat lacks what the check did not give. Later, in a list, it has the defaults of the table. */
 export interface Heartbeat {
     monitorID: number;
     status: number;
     time: string;
-    msg: string | null;
-    ping: number | null;
-    important: Flag;
-    duration: number;
-    retries: number;
-    response: string | null;
+    /** A real browser monitor gives the HTTP status as a number. */
+    msg?: string | number | null;
+    ping?: number | null;
+    important: boolean | number;
+    duration?: number;
+    retries?: number;
+    response?: string | null;
 }
 
 /** A heartbeat as its table has it. */
@@ -209,9 +212,10 @@ export interface Monitor extends SecretSettings {
     includeSensitiveData: boolean;
 }
 
+/** A maintenance without a pattern has its dates here as they are stored. */
 interface Timeslot {
-    startDate: string;
-    endDate: string;
+    startDate?: string | number | null;
+    endDate?: string | number | null;
 }
 
 export interface Maintenance {
@@ -221,15 +225,17 @@ export interface Maintenance {
     strategy: string;
     intervalDay: number;
     active: boolean;
-    dateRange: Array<string | null>;
+    /** An imported date can be a number. */
+    dateRange: Array<string | number | null>;
     timeRange: Array<{ hours: number; minutes: number } | null>;
     weekdays: Array<number>;
     /** The last days of a month are texts, such as "lastDay1". */
     daysOfMonth: Array<number | string>;
     timeslotList: Array<Timeslot>;
     cron?: string | null;
-    duration: number;
-    durationMinutes: number;
+    /** Only a schedule that repeats has these two. */
+    duration?: number | null;
+    durationMinutes: number | null;
     timezone: string;
     timezoneOption?: string | null;
     timezoneOffset: string;
@@ -402,7 +408,7 @@ export type Requests = Defined<{
     getMonitorScreenshot: { args: [ID]; reply: { image: string }; refusal: { ok: false } };
     getPushExample: { args: [type: string]; reply: { content: string } };
     getPushExampleList: { args: []; reply: { list: Array<string> } };
-    getSettings: { args: []; reply: { data: Record<string, string | number | null> } };
+    getSettings: { args: []; reply: { data: Record<string, Json> } };
     getTags: { args: []; reply: { tags: Array<Tag> } };
     getWebpushVapidPublicKey: { args: []; reply: { msg: string } };
     initServerTimezone: Notice<[timezone: string]>;
@@ -478,9 +484,15 @@ export interface ServerEvents {
 }
 
 export type RequestName = keyof Requests;
+/** The events that every client may send, also without a login. */
+export type OpenName = "login" | "loginByToken" | "logout" | "needSetup" | "setup";
 /** The events that never get a reply. */
 export type NoticeName = {
     [Name in RequestName]: Requests[Name] extends { reply: undefined; refusal: never } ? Name : never;
+}[RequestName];
+/** The events whose success is answered too. */
+export type AnsweredName = {
+    [Name in RequestName]: Requests[Name] extends { reply: undefined } ? never : Name;
 }[RequestName];
 export type ServerEventName = keyof ServerEvents;
 

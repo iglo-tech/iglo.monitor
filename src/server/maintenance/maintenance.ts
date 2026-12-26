@@ -126,8 +126,9 @@ export class Maintenance {
             daysOfMonth: readList(this.days_of_month),
             timeslotList: this.getTimeslotList(serverTimezone, status),
             cron: this.cron,
-            duration: this.duration,
-            durationMinutes: Math.trunc(Number(this.duration) / 60),
+            // Without a schedule that repeats there is no duration, and JSON writes its minutes as `null`.
+            duration: this.duration as number | null | undefined,
+            durationMinutes: Math.trunc(Number(this.duration) / 60) as number | null,
             timezone: this.getTimezone(serverTimezone),
             // The choice in the form, which can be "SAME_AS_SERVER".
             timezoneOption: this.timezone,

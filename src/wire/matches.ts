@@ -12,9 +12,22 @@ type Lists<T> = Extract<T, ReadonlyArray<unknown>>;
 type Records<T> = Exclude<Extract<T, object>, ReadonlyArray<unknown>>;
 
 type AllOf<Results> = [Results] extends [true] ? true : false;
+type Both<First, Second> = First extends true ? Second : false;
+/** The compiler often knows only `boolean` for what the server writes as `true` or `false`. */
+type WidenBoolean<T> = [Extract<T, boolean>] extends [never] ? T : boolean | T;
+type Fits<Part, Whole> = [Part] extends [Whole] ? true : false;
+
+/**
+ * Text, numbers, booleans and missing values. They must be the same on both sides, except for a column of the database.
+ * Only a column can hold bytes, and an imported database can have anything in it, so there the page may expect less. It
+ * still has to know that a value can be missing.
+ */
+type MatchesPlain<Page, Server> = [Uint8Array] extends [Server]
+    ? Both<Fits<Plain<Page>, SentPlain<Server>>, Fits<Extract<Server, undefined>, Page>>
+    : Both<Fits<Plain<Page>, SentPlain<Server>>, Fits<SentPlain<Server>, WidenBoolean<Plain<Page>>>>;
 
 type MatchesLists<Page, Server> = [Page] extends [never]
-    ? true
+    ? Fits<Server, never>
     : [Server] extends [never]
       ? false
       : Page extends ReadonlyArray<infer PageItem>
@@ -26,49 +39,49 @@ type MatchesFields<Page, Server> = AllOf<
 >;
 
 type MatchesRecords<Page, Server> = [Page] extends [never]
-    ? true
+    ? Fits<Server, never>
     : [Server] extends [never]
       ? false
       : string extends KeysOf<Server>
         ? AllOf<Matches<Page[keyof Page], Server[keyof Server]>>
-        : [KeysOf<Page>] extends [KeysOf<Server>]
-          ? [KeysOf<Server>] extends [KeysOf<Page>]
-              ? [KeysOf<Page>] extends [never]
-                  ? true
-                  : MatchesFields<Page, Server>
-              : false
+        : Both<Fits<KeysOf<Page>, KeysOf<Server>>, Fits<KeysOf<Server>, KeysOf<Page>>> extends true
+          ? [KeysOf<Page>] extends [never]
+              ? true
+              : MatchesFields<Page, Server>
           : false;
 
+type MatchesObjects<Page, Server> = Both<
+    MatchesLists<Lists<Page>, Lists<Server>>,
+    MatchesRecords<Records<Page>, Exclude<Records<Server>, Date | Uint8Array>>
+>;
+
 /**
- * Whether the page knows this argument of an event. One call sends only some of the values that an event can have, so for
- * text, numbers and booleans it is enough that the page expects what is sent.
+ * One call sends only some of the values that an event can have, so for text, numbers and booleans it is enough that the
+ * page expects what is sent.
  */
-type MatchesArgument<Page, Server> = unknown extends Server
+type MatchesArgument<Page, Server> = [Json] extends [Server]
     ? true
-    : [SentPlain<Server>] extends [Plain<Page>]
-      ? Matches<Extract<Page, object>, Extract<Server, object>>
-      : false;
+    : Both<
+          Fits<SentPlain<Server>, Plain<Page>>,
+          [Extract<Server, object>] extends [Date] ? true : MatchesObjects<Page, Server>
+      >;
 
 /** Compares all arguments of an event that the server sends. */
-export type MatchesArguments<
-    Page extends ReadonlyArray<unknown>,
-    Server extends ReadonlyArray<unknown>,
-> = Page["length"] extends Server["length"]
-    ? AllOf<
-          {
-              [Index in keyof Page]: Index extends keyof Server ? MatchesArgument<Page[Index], Server[Index]> : false;
-          }[number]
-      >
-    : false;
+export type MatchesArguments<Page extends ReadonlyArray<unknown>, Server extends ReadonlyArray<unknown>> =
+    Fits<Page["length"], Server["length"]> extends true
+        ? AllOf<
+              {
+                  [Index in keyof Page]: Index extends keyof Server
+                      ? MatchesArgument<Page[Index], Server[Index]>
+                      : false;
+              }[number]
+          >
+        : false;
 
 /**
- * Whether the page knows exactly the fields that the server sends, and expects no value that the server never sends.
- * The type of the page may be narrower. A field that can be any JSON on the server allows any type.
+ * Whether the page knows exactly the fields and the values that the server sends. A field that can be any JSON on the
+ * server allows any type. The page has a narrower type there, and `events.ts` says why.
  */
 export type Matches<Page, Server> = [Json] extends [Server]
     ? true
-    : [Plain<Page>] extends [SentPlain<Server>]
-      ? MatchesLists<Lists<Page>, Lists<Server>> extends true
-          ? MatchesRecords<Records<Page>, Exclude<Records<Server>, Date | Uint8Array>>
-          : false
-      : false;
+    : Both<MatchesPlain<Page, Server>, MatchesObjects<Page, Server>>;

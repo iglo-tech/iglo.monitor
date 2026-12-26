@@ -1,5 +1,5 @@
 import { socketRequest } from "@/composables/useSocket";
-import type { Answer, RequestName, Requests } from "@/wire/events";
+import type { Answer, AnsweredName, Requests } from "@/wire/events";
 
 /** What the user can do if nobody knows whether the server carried out the request. */
 const lostMessages = {
@@ -28,7 +28,7 @@ type Lost = Required<Reply> & { ok: false; lost: true };
  * Sends a request of a form and always ends, so that the form can be used again: with the reply of the server, or with
  * a refusal if the connection is lost. Without a connection nothing is sent, also not later.
  */
-export async function request<Name extends RequestName>(
+export async function request<Name extends AnsweredName>(
     event: Name,
     args: Requests[Name]["args"],
     afterLoss: keyof typeof lostMessages

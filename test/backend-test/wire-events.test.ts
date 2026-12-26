@@ -5,10 +5,11 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import type { openEvents, serverEvents, sessionEvents } from "@/../test/integration-test/contracts/events";
 import type { monitorJson } from "@/server/monitor-json";
+import type { StoredValue } from "@/server/monitor-record";
 import type { Emitter } from "@/server/bun-websocket-server";
 import { NoArguments, onNotice, onOpenRequest, onRequest } from "@/server/socket-session";
 import type { RequestName, ServerEventName, ServerEvents } from "@/wire/events";
-import type { Matches } from "@/wire/matches";
+import type { Matches, MatchesArguments } from "@/wire/matches";
 
 /**
  * The types that the page and the server share. The compiler does the work: `bun run typecheck` fails if one of these
@@ -50,22 +51,57 @@ test("a difference between the page and the server is found", () => {
     const count = holds<
         [
             Matches<Entry, { id: number; name: string | null }>,
-            Matches<{ id: number; name: string }, Entry>,
-            Matches<{ id: number; name: string }, { id: number; name: unknown }>,
             Matches<{ at: string }, { at: Date }>,
+            Matches<{ done: true }, { done: boolean }>,
             Same<Matches<{ id: number }, Entry>, false>,
             Same<Matches<Entry & { extra?: string }, Entry>, false>,
             Same<Matches<{ id: number; title: string }, Entry>, false>,
-            Same<Matches<{ id: string; name: string }, Entry>, false>,
-            // Without `strict`, which `bun run typecheck` does not set yet, the compiler knows no missing value.
-            Same<Matches<{ id: number; name?: string }, Entry>, null extends string ? true : false>,
+            Same<Matches<{ id: string; name: string | null }, Entry>, false>,
+            Same<Matches<{ id: number }, { id: number | string }>, false>,
             Same<Matches<Array<{ id: number }>, Array<Entry>>, false>,
             Same<Matches<Array<Entry>, Entry>, false>,
+            Same<Matches<string, string | Entry>, false>,
+            Same<Matches<Entry, Array<Entry> | Entry>, false>,
             Same<Matches<{ list: Record<string, { id: number }> }, { list: Record<string, Entry> }>, false>,
             Same<Matches<{ at: Date }, { at: Date }>, false>,
+            Same<MatchesArguments<ServerEvents["avgPing"], [number, { wrong: string }]>, false>,
         ]
-    >(true, true, true, true, true, true, true, true, true, true, true, true, true);
-    expect(count).toBe(13);
+    >(true, true, true, true, true, true, true, true, true, true, true, true, true, true, true);
+    expect(count).toBe(15);
+});
+
+/** Without `strict`, which `bun run typecheck` does not set yet, the compiler knows no missing values. */
+type Loose = null extends string ? true : false;
+
+test("a value that can be missing on one side only is found", () => {
+    const count = holds<
+        [
+            Same<Matches<{ name: string }, { name: string | null }>, Loose>,
+            Same<Matches<{ name: string | null }, { name: string }>, Loose>,
+            Same<Matches<{ tag: { id: number } }, { tag?: { id: number } }>, Loose>,
+            Same<Matches<{ tag?: { id: number } }, { tag: { id: number } }>, Loose>,
+            Same<
+                MatchesArguments<
+                    ServerEvents["remoteBrowserList"],
+                    [Array<{ id: number; name: string; url: string | null }>]
+                >,
+                Loose
+            >,
+        ]
+    >(true, true, true, true, true);
+    expect(count).toBe(5);
+});
+
+test("the page may expect less only of a column of the database", () => {
+    const count = holds<
+        [
+            Matches<{ name: string }, { name: unknown }>,
+            Matches<{ name: string }, { name: StoredValue }>,
+            Same<Matches<{ name: boolean }, { name: StoredValue }>, false>,
+            Same<Matches<{ name: string }, { name?: StoredValue }>, Loose>,
+        ]
+    >(true, true, true, true);
+    expect(count).toBe(4);
 });
 
 test("an event that differs from the page cannot be registered", () => {
@@ -91,6 +127,10 @@ test("an event that differs from the page cannot be registered", () => {
         onOpenRequest(runtime, socket, { event: "needSetup", count: 0 }, () => Effect.succeed(true));
         // @ts-expect-error -- Another type of reply.
         onOpenRequest(runtime, socket, { event: "needSetup", count: 0 }, () => Effect.succeed("yes"));
+        // @ts-expect-error -- An event that needs a login.
+        onOpenRequest(runtime, socket, { event: "twoFAStatus", count: 0 }, () =>
+            Effect.succeed({ ok: true as const, status: true })
+        );
     };
     expect(register).toBeFunction();
 });
