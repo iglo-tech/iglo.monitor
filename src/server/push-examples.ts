@@ -23,10 +23,5 @@ const PUSH_EXAMPLES: ReadonlyMap<unknown, string> = new Map([
 
 export const pushExampleTypes = () => [...PUSH_EXAMPLES.keys()];
 
-export function getPushExample(type: unknown) {
-    const content = PUSH_EXAMPLES.get(type);
-    if (content === undefined) {
-        throw new Error("Unknown push example.");
-    }
-    return content;
-}
+/** Undefined if there is no such example. */
+export const getPushExample = (type: unknown) => PUSH_EXAMPLES.get(type);

@@ -1,6 +1,7 @@
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import type { Arguments } from "@/server/args";
+import { VersionChecker } from "@/server/check-version";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { HttpListener } from "@/server/http-listener";
@@ -110,7 +111,8 @@ export function makeAppRuntime(
         Tunnel.layer,
         SettingsSaves.layer,
         Setup.layer,
-        VapidKeys.layer
+        VapidKeys.layer,
+        VersionChecker.layer
     ).pipe(
         Layer.provide(MonitorRunner.layerFromChecks(makeMonitorChecks(checks))),
         Layer.provide(MonitorResults.layerFromServer(timezone)),
@@ -128,7 +130,7 @@ export function makeAppRuntime(
 
 /** What a socket handler needs to call a repository, or several of them in one transaction. */
 export type RepositoryRuntime = ManagedRuntime.ManagedRuntime<
-    Layer.Success<typeof repositories> | DomainExpiry | Maintenances | Sqlite,
+    Layer.Success<typeof repositories> | DomainExpiry | Maintenances | Sqlite | VersionChecker,
     unknown
 >;
 

@@ -55,6 +55,24 @@ describe("Steam", () => {
         expect(limits?.deadline).toBeWithin(29, 30.001);
     });
 
+    test("uses the redirects and the packet size of the monitor", async () => {
+        await steam.check({ ...monitor, maxredirects: 3, packetSize: 120 });
+        expect(request.mock.lastCall?.[1]).toHaveProperty("maxRedirects", 3);
+        expect(ping.mock.lastCall?.[1]).toHaveProperty("size", 120);
+    });
+
+    test("gives the request and the ping only the time that is left", async () => {
+        lookup.mockImplementation(
+            mock().mockImplementation(async () => {
+                await Bun.sleep(100);
+                return [{ address: "203.0.113.30", family: 4 }];
+            })
+        );
+        await steam.check(monitor);
+        expect(request.mock.lastCall?.[1]?.timeout).toBeLessThan(29_950);
+        expect(ping.mock.lastCall?.[1]?.deadline).toBeLessThan(29.95);
+    });
+
     test.each(["192.0.2.10", "2001:db8::10"])("does not look up the address %s", async (hostname) => {
         await steam.check({ ...monitor, hostname });
         expect(lookup).not.toHaveBeenCalled();

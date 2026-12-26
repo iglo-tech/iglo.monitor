@@ -45,7 +45,7 @@ test.each(refusals)("%s gets the same answer after one check of the password", a
 });
 
 test.each(refusals)("%s counts as an attempt, and nothing is checked after the limit", async (_case, username) => {
-    verify.mockImplementation(async () => false);
+    verify.mockReturnValue(Effect.succeed(false));
     for (let attempt = 0; attempt < 20; attempt++) {
         expect(await login(username, "wrong")).toEqual(refused);
     }
@@ -55,7 +55,7 @@ test.each(refusals)("%s counts as an attempt, and nothing is checked after the l
 });
 
 test("the placeholder logs nobody in, whatever the check says", async () => {
-    verify.mockImplementation(async () => true);
+    verify.mockReturnValue(Effect.succeed(true));
     expect(await login("nobody", "wrong")).toEqual(refused);
     expect(await login("empty", "wrong")).toEqual(refused);
     expect(client.socket.userID).toBeNull();
@@ -74,7 +74,7 @@ function holdChecks() {
     verify.mockImplementation((password) => {
         const { promise, resolve } = Promise.withResolvers<boolean>();
         checks.push({ password, end: resolve });
-        return promise;
+        return Effect.promise(() => promise);
     });
     return { checked: () => checks.map(({ password }) => password), end: (index: number) => checks[index]?.end(false) };
 }

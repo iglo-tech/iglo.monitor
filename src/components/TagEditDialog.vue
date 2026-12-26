@@ -402,6 +402,7 @@ export default {
                 (this.appStore.monitorList[monitorId]?.tags ?? []).filter((use) => use.tag_id === tag.id);
             // A monitor can have the tag already if only the reply to an earlier try was lost.
             const adding = addingMonitor.filter((id) => usesOf(id).length === 0);
+            /** @type {Array<["addMonitorTag" | "deleteMonitorTag", [tagID: number | null, monitorID: number, value: string | null]]>} */
             const changes = adding.map((id) => ["addMonitorTag", [tag.id, id, ""]]);
             for (const id of removingMonitor) {
                 // One request removes every copy of the tag with the same value.

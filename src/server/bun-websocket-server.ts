@@ -4,6 +4,8 @@ import type { ServerWebSocket } from "bun";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { describeFailure } from "@/server/listener-failure";
+import type { ServerEventName, ServerEvents } from "@/wire/events";
+import type { MatchesArguments } from "@/wire/matches";
 
 /** What the server knows about a client from the request that opened its connection. */
 export interface ConnectionData {
@@ -21,6 +23,18 @@ type Frame =
     | { type: "event"; event: string; args: ReadonlyArray<unknown> }
     | { type: "reply"; id: unknown; args: ReadonlyArray<unknown> }
     | { type: "error"; id?: unknown; message: string };
+
+/** The name of an event, if its data is what the page expects in `src/wire/events.ts`. Nothing of this is left at run time. */
+export type EventCheck<Name extends ServerEventName, Sent extends ReadonlyArray<unknown>> =
+    MatchesArguments<ServerEvents[Name], Sent> extends true ? Name : Name & { readonly differsFromWireEvents: Name };
+
+/** Something that events for the page can be sent to. */
+export interface Emitter {
+    emit<Name extends ServerEventName, const Sent extends ReadonlyArray<unknown>>(
+        event: EventCheck<Name, Sent>,
+        ...args: Sent
+    ): void;
+}
 
 type Listener = Parameters<EventEmitter["on"]>[1];
 
@@ -70,7 +84,10 @@ export class BunRealtimeSocket extends EventEmitter {
     }
 
     /** Sends an event to the client. */
-    override emit(event: string, ...args: ReadonlyArray<unknown>) {
+    override emit<Name extends ServerEventName, const Sent extends ReadonlyArray<unknown>>(
+        event: EventCheck<Name, Sent>,
+        ...args: Sent
+    ) {
         this.send({ type: "event", event, args });
         return true;
     }
@@ -133,11 +150,14 @@ export class BunRealtimeAdapter {
     initialize: (socket: BunRealtimeSocket) => PromiseLike<void> | void = () => {};
 
     /** `emit` sends an event to every client in the room. */
-    to(room: Room) {
+    to(room: Room): Emitter {
         return {
-            emit: (event: string, ...args: ReadonlyArray<unknown>) => {
+            emit: <Name extends ServerEventName, const Sent extends ReadonlyArray<unknown>>(
+                event: EventCheck<Name, Sent>,
+                ...args: Sent
+            ) => {
                 for (const socket of this.#rooms.get(room) ?? []) {
-                    socket.emit(event, ...args);
+                    socket.emit<Name, Sent>(event, ...args);
                 }
             },
         };

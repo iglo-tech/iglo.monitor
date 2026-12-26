@@ -60,8 +60,12 @@ describe("user resource storage injection", () => {
         const first = await createStore();
         const second = await createStore();
         const repositories = makeRepositories(first);
-        const emissions: Array<[string, unknown]> = [];
-        const io = { to: () => ({ emit: (event: string, payload: unknown) => emissions.push([event, payload]) }) };
+        const emissions: Array<[string, ...Array<unknown>]> = [];
+        const io = {
+            to: () => ({
+                emit: (event: string, ...payload: ReadonlyArray<unknown>) => emissions.push([event, ...payload]),
+            }),
+        };
 
         try {
             const key = await repositories.runPromise(addKey("first"));

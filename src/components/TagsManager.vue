@@ -201,7 +201,7 @@ import { useTheme } from "@/composables/useTheme";
  */
 
 /**
- * @typedef {{ ok: boolean, msg?: string, tags: Array<Tag & { id: number }> }} TagList
+ * @typedef {import("@/wire/events").MonitorTag} MonitorTag
  */
 
 export default {
@@ -489,7 +489,7 @@ export default {
         },
         /**
          * Drops the chosen tags that were deleted meanwhile and names them in the form.
-         * @this {{ newTags: Array<Tag>, existingTags: Array<Tag>, goneTags: Array<string> }}
+         * @this {{ newTags: Array<Tag>, existingTags: Array<import("@/wire/events").Tag>, goneTags: Array<string> }}
          * @returns {Promise<{ ok: boolean, msg?: string, goneNames: Array<string> }>} Their names, or why the tags could not be checked
          */
         async dropDeletedTags() {
@@ -497,7 +497,6 @@ export default {
             if (this.newTags.every(({ id }) => id == null)) {
                 return { ok: true, goneNames: [] };
             }
-            /** @type {TagList} */
             const res = await request("getTags", [], "repeat");
             if (!res.ok) {
                 return { ...res, goneNames: [] };
@@ -532,13 +531,13 @@ export default {
             return true;
         },
         /**
-         * @this {{ isRetry: boolean, markStored: (tag: Tag) => void, newTags: Array<Tag>, deleteTags: Array<Tag>, appStore: { monitorList: Record<number, { tags?: Array<Tag> }>, toastRes: (res: object) => void, toastError: (msg?: string) => void } }}
+         * @this {{ isRetry: boolean, markStored: (tag: Tag) => void, newTags: Array<Tag>, deleteTags: Array<MonitorTag>, appStore: { monitorList: Record<number, { tags?: Array<MonitorTag> }>, toastRes: (res: object) => void, toastError: (msg?: string) => void } }}
          * @param {number} monitorId ID of monitor this change affects
          * @returns {Promise<import("@/composables/requests").Reply | null>} What to tell the user if the connection was lost
          */
         async sendChanges(monitorId) {
             // The save of the monitor, which comes first, has brought its current tags.
-            const isOnMonitor = (/** @type {number | undefined} */ id, /** @type {string} */ value) =>
+            const isOnMonitor = (/** @type {number | undefined} */ id, /** @type {string | null} */ value) =>
                 (this.appStore.monitorList[monitorId]?.tags ?? []).some(
                     (tag) => tag.tag_id === id && tag.value === value
                 );
@@ -550,7 +549,7 @@ export default {
                     if (created.lost) {
                         return created;
                     }
-                    if (!created.ok || !created.tag) {
+                    if (!created.ok) {
                         this.appStore.toastError(created.msg);
                         continue;
                     }

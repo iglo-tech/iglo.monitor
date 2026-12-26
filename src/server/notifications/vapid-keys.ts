@@ -11,7 +11,7 @@ export class VapidKeys extends Context.Service<
     VapidKeys,
     {
         /** A browser needs it to subscribe. The first call creates and stores the pair. */
-        readonly publicKey: Effect.Effect<StoredValue, SettingsError>;
+        readonly publicKey: Effect.Effect<Exclude<StoredValue, undefined>, SettingsError>;
     }
 >()("iglo.monitor/notifications/VapidKeys") {
     static readonly layer = Layer.effect(

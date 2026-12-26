@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { repositories } from "@/server/app-runtime";
+import { VersionChecker } from "@/server/check-version";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { VapidKeys } from "@/server/notifications/vapid-keys";
 import { AuthLimits } from "@/server/services/auth-limits";
@@ -18,7 +19,7 @@ import type { SQLiteStore } from "@/server/sqlite-store";
 
 const noServer: MaintenanceServer = { getTimezone: async () => "UTC", sendMaintenanceListByUserID: async () => ({}) };
 
-/** The repositories and the login of a server without its runtime. It sends no statistics. Dispose of them before the store closes. */
+/** The repositories and the login of a server without its runtime. It sends no statistics and looks for no new version. Dispose of them before the store closes. */
 export const makeRepositories = (store: SQLiteStore, serverOf = () => noServer) =>
     ManagedRuntime.make(
         Layer.mergeAll(
@@ -30,6 +31,7 @@ export const makeRepositories = (store: SQLiteStore, serverOf = () => noServer) 
             Layer.succeed(MonitorStats, { publish: () => Effect.void }),
             SettingsSaves.layer,
             Setup.layer,
+            Layer.succeed(VersionChecker, { latestVersion: Effect.succeed<string | null>(null), start: Effect.void }),
             VapidKeys.layer.pipe(Layer.provide(SettingsStore.layer))
         ).pipe(
             Layer.provideMerge(DatabaseMaintenance.layer),

@@ -172,7 +172,7 @@ test.each(["fresh", "upgraded iglo.monitor", "imported Uptime Kuma v2"] as const
         expect(root.headers.get("location")).toBe("/dashboard");
         if (fresh) {
             const socket = await connectRealtime(port, {});
-            expect(await socket.request("needSetup")).toBe(true);
+            expect(await socket.exchange("needSetup")).toBe(true);
         }
         await stopApp({ discard: true });
         using upgraded = new Database(filename, { readonly: true });

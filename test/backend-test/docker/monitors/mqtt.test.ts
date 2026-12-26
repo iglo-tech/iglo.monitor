@@ -11,7 +11,8 @@
 import { describe, test, expect, beforeAll, afterAll, setDefaultTimeout } from "bun:test";
 import { HiveMQContainer, type StartedHiveMQContainer } from "@testcontainers/hivemq";
 import mqtt, { type MqttClient } from "mqtt";
-import { MqttMonitorType } from "@/server/monitor-types/mqtt";
+import { mqttCheck } from "@/server/monitor-types/mqtt";
+import { asClass } from "@/../test/prepared-checks";
 import { UP, PENDING } from "@/constants";
 
 // HiveMQ Testcontainers startup can exceed Bun's default 5s per-test timeout.
@@ -34,12 +35,11 @@ async function testMqtt(
     conditions: string | null = null
 ) {
     const connectionString = hiveMQContainer.getConnectionString();
-    const mqttMonitorType = new MqttMonitorType();
     const monitor = {
         jsonPath: "firstProp", // always return firstProp for the json-query monitor
         hostname: connectionString.split(":", 2).join(":"),
         mqttTopic: monitorTopic,
-        port: connectionString.split(":")[2],
+        port: Number(connectionString.split(":")[2]),
         mqttUsername: null,
         mqttPassword: null,
         mqttWebsocketPath: null, // for WebSocket connections
@@ -63,7 +63,7 @@ async function testMqtt(
     await publishRetained(testMqttClient, publishTopic, receivedMessage);
 
     try {
-        await mqttMonitorType.check(monitor, heartbeat, {});
+        await asClass(mqttCheck).check(monitor, heartbeat, {});
     } finally {
         try {
             await publishRetained(testMqttClient, publishTopic, "");
@@ -74,7 +74,7 @@ async function testMqtt(
     return heartbeat;
 }
 
-describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arch !== "x64"))("MqttMonitorType", () => {
+describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arch !== "x64"))("MQTT", () => {
     beforeAll(async () => {
         // The image's Java 11 build cannot read cgroup metrics on some Docker hosts.
         hiveMQContainer = await new HiveMQContainer()

@@ -5,7 +5,7 @@ import dgram from "node:dgram";
 import { createSocketHandlers } from "@/../test/backend-test/socket-handler-harness";
 import { makeRunner } from "@/../test/monitor-checks";
 import { UP } from "@/constants";
-import type { CheckedBeat } from "@/server/monitor-check";
+import type { CheckedBeat } from "@/server/checked-beat";
 import { prepareCheck } from "@/server/monitor-types/check";
 
 let handlers: Awaited<ReturnType<typeof createSocketHandlers>>;
