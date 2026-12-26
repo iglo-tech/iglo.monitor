@@ -38,7 +38,10 @@ const refuse = (message: string) => Effect.fail(new RequestRefused({ message }))
 
 function checkJsonSettings(...saved: Parameters<typeof findUnsavableSetting>) {
     const problem = findUnsavableSetting(...saved);
-    return problem === null ? Effect.void : refuse(problem);
+    // The cause is what `editMonitor` writes to the log.
+    return problem === null
+        ? Effect.void
+        : Effect.fail(new RequestRefused({ message: problem, cause: new Error(problem) }));
 }
 
 function checkUrls(monitor: { type: string; url?: unknown; rabbitmqNodes?: unknown }) {
