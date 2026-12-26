@@ -1,4 +1,4 @@
-import type { SQLiteStore } from "@/server/sqlite-store";
+import type { StoredRow } from "@/server/sqlite-store";
 
 /**
  * SQL for the IDs of a monitor and every group above it. A stored loop ends it, because UNION drops repeated rows.
@@ -13,28 +13,15 @@ export const lineage = (start: string) => `(
     SELECT id FROM lineage
 )`;
 
-/** Whether every group above a monitor is active. */
-export async function areGroupsActive(store: Pick<SQLiteStore, "getAll">, monitorID: number) {
-    const rows = await store.getAll(`SELECT id, parent, active FROM monitor WHERE id IN ${lineage("?")}`, [monitorID]);
-    return new MonitorTree(rows).isRunnable(monitorID);
-}
-
 /** What a `MonitorTree` needs to know about every monitor. */
 export const MONITOR_TREE_SQL = "SELECT id, name, parent, active FROM monitor ORDER BY id";
 
-/** Reads the groups and children of all monitors with one query. */
-export async function readMonitorTree(store: Pick<SQLiteStore, "getAll">) {
-    return new MonitorTree(await store.getAll(MONITOR_TREE_SQL));
-}
-
-type Row = Awaited<ReturnType<SQLiteStore["getAll"]>>[number];
-
 /** Old versions could store a loop of parents. Its monitors count as having no parent. */
 export class MonitorTree {
-    readonly #monitors: Map<number, Row>;
-    readonly #children = new Map<number, Array<Row>>();
+    readonly #monitors: Map<number, StoredRow>;
+    readonly #children = new Map<number, Array<StoredRow>>();
 
-    constructor(rows: ReadonlyArray<Row>) {
+    constructor(rows: ReadonlyArray<StoredRow>) {
         this.#monitors = new Map(rows.map((row) => [Number(row.id), row]));
         for (const row of rows) {
             const parent = Number(row.parent);
@@ -44,7 +31,7 @@ export class MonitorTree {
 
     /** The monitor and what its parents lead to, and the monitor at which a loop begins. */
     #line(monitorID: number) {
-        const line = new Set<Row>();
+        const line = new Set<StoredRow>();
         let next = this.#monitors.get(Number(monitorID));
         while (next && !line.has(next)) {
             line.add(next);

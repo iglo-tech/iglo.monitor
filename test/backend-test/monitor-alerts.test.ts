@@ -12,7 +12,6 @@ import { layerLoggingWith } from "@/server/services/logging";
 import { MonitorAlerts } from "@/server/services/monitor-alerts";
 import type { StatusAlert } from "@/server/services/monitor-alerts";
 import { Sqlite } from "@/server/services/sqlite";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 const time = "2026-08-07 12:15:00.000";
@@ -26,7 +25,7 @@ let refusing: Set<unknown>;
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-alerts-"));
-    store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),

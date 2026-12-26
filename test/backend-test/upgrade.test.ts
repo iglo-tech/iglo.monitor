@@ -7,7 +7,6 @@ import path from "node:path";
 import { Database as BunDatabase } from "bun:sqlite";
 import { applySqlFile } from "@/db/schema/sql-utils";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { LATEST_SCHEMA_VERSION, SCHEMA_VERSION_KEY } from "@/server/db-migrations";
 import { connectAndUpgrade, storedVersion } from "./starting-schemas";
 
@@ -61,7 +60,7 @@ describe("Upstream Kuma upgrade", () => {
         const sql = fs.readFileSync(baselineFixturePath, "utf8");
         loadSqlFixture(dbPath, sql);
 
-        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        store = new SQLiteStore();
         await connectAndUpgrade(store, dbPath);
     });
 
@@ -154,7 +153,7 @@ describe("Resend interval migration", () => {
 
     test("moves legacy resend cadence to the notification configuration", async () => {
         const dbPath = path.join(dir, "kuma.db");
-        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        store = new SQLiteStore();
         await connectAndUpgrade(store, dbPath);
 
         expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
@@ -194,7 +193,7 @@ describe("Resend interval migration", () => {
                 db.close();
             }
 
-            store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+            store = new SQLiteStore();
             await connectAndUpgrade(store, dbPath);
 
             expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).not.toHaveProperty(
@@ -243,7 +242,7 @@ describe("Resend interval migration", () => {
             db.close();
         }
 
-        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        store = new SQLiteStore();
         await connectAndUpgrade(store, dbPath);
 
         expect(
@@ -284,7 +283,7 @@ describe("Resend interval migration", () => {
             .all();
         db.close();
 
-        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        store = new SQLiteStore();
         for (let start = 0; start < 2; start++) {
             await connectAndUpgrade(store, dbPath);
             expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
@@ -318,7 +317,7 @@ describe("Resend interval migration", () => {
         db.run("UPDATE notification SET name = 'Existing SMTP', config = ? WHERE id = 1", ['{"type":"smtp"}']);
         db.close();
 
-        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        store = new SQLiteStore();
         await connectAndUpgrade(store, dbPath);
         expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
         expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 1"))).toEqual({
@@ -353,7 +352,7 @@ describe("Resend interval migration", () => {
             db.close();
         }
 
-        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        store = new SQLiteStore();
         await connectAndUpgrade(store, dbPath);
 
         expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).toMatchObject({
@@ -389,7 +388,7 @@ describe("Upstream Kuma Knex end-state", () => {
 
         expect(readSettingValue(dbPath, SCHEMA_VERSION_KEY)).toBeUndefined();
 
-        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        store = new SQLiteStore();
         await connectAndUpgrade(store, dbPath);
     });
 
@@ -409,8 +408,8 @@ describe("Upstream Kuma Knex end-state", () => {
         ]);
         expect(snmpOperator).toBe("==");
 
-        expect(await store.count("notification")).toBe(0);
-        expect(await store.count("monitor_notification")).toBe(0);
+        expect(await store.getCell("SELECT COUNT(*) FROM notification")).toBe(0);
+        expect(await store.getCell("SELECT COUNT(*) FROM monitor_notification")).toBe(0);
 
         const domainExpiryDisabled = await store.getCell(
             "SELECT domain_expiry_notification FROM monitor WHERE name = ?",
@@ -444,12 +443,12 @@ describe("Fresh iglo.monitor template", () => {
 
         const beforeUserCount = readUserCount(dbPath);
 
-        store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        store = new SQLiteStore();
         await connectAndUpgrade(store, dbPath);
 
         expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
-        expect(await store.count("user")).toBe(beforeUserCount);
-        expect(await store.count("notification")).toBe(0);
+        expect(await store.getCell("SELECT COUNT(*) FROM user")).toBe(beforeUserCount);
+        expect(await store.getCell("SELECT COUNT(*) FROM notification")).toBe(0);
     });
 });
 
@@ -461,7 +460,6 @@ describe("Upgrade transaction recovery", () => {
         let insideTransaction = false;
         let failFirstDataStatement = true;
         const store = new SQLiteStore({
-            modelMapping: SQLITE_MODEL_MAPPING,
             databaseFactory(sqlitePath, options) {
                 const db = new BunDatabase(sqlitePath, options);
                 return {
@@ -510,8 +508,7 @@ describe("Upgrade transaction recovery", () => {
             );
             expect(store.isOpen()).toBe(true);
             await expect(store.getCell("SELECT 1")).resolves.toBe(1);
-            const transaction = await store.begin();
-            await expect(transaction.rollback()).resolves.toBeUndefined();
+            await expect(store.transact(() => ({ commit: false, result: "usable" }))).resolves.toBe("usable");
             expect(await storedVersion(store)).toBeNull();
         } finally {
             await store.close();
