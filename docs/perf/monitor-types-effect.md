@@ -27,7 +27,7 @@ medians. CPU includes the `ping` program.
   1 s interval. Taken at face value, 50 of the light checks each second would add 0.3 to 0.55% of a core, a good part
   of the 0.5% that the budget allows for all of Stage F. The scheduler run of `compiled-pairs.ts` uses HTTP monitors,
   which are not rewritten yet, so it has to be measured when they are.
-- The duration that a monitor shows grows by less than 0.05 ms.
+- The median duration of the isolated checks rose by less than 0.05 ms in these runs.
 
 ## The executable and the idle server
 
@@ -40,10 +40,10 @@ medians. CPU includes the `ping` program.
 | Idle RSS (KiB)               | 63,558      | 64,388      | +748 (+644 to +952)              | −96 (−388 to +360)  |
 | Idle, anonymous memory (KiB) | 10,432      | 10,592      | +160 (+140 to +216)              | +16 (−4 to +40)     |
 
-- **The executable is far inside the budget, idle memory is not.** The [budget](effect-runtime.md#budget-for-stage-f)
-  is for all of Stage F, not for this step. Against its base of 6.5 MiB with a hard limit of +4 MiB, idle anonymous
-  memory may reach 10.5 MiB, and "after" has 10.34 MiB (before: 10.19 MiB). Idle RSS has 62.9 MiB of 64.9 MiB.
-- These runs are not on the base of the gate, which measures against `52750c2d` in one run, so this is not its figure.
+- **This step adds 160 KiB of idle anonymous memory, and the total is close to the limit.** The
+  [budget](effect-runtime.md#budget-for-stage-f) is for all of Stage F: against its base of 6.5 MiB with a hard limit of
+  +4 MiB, idle anonymous memory may reach about 10.5 MiB, and "after" has 10.34 MiB. The executable shrank.
+- These runs are not on the base of the budget, `52750c2d`, so this is not the official comparison. That one follows.
 - "After" also has the other changes on `main` between the two commits.
 
 ## Method
@@ -52,5 +52,5 @@ Linux x64, Ryzen 5 5600 (6 cores, 12 threads), Bun 1.5.0, run alone on the host.
 one check: each process warms up with 200 checks and measures 1,000, ten at a time (ping: 50 and 200); CPU is read
 from `/proc/self/stat`, and the duration is the median of 50 more checks, one at a time. The DNS and SNMP stand-ins
 answer over UDP. The memory of those processes is not listed, because it mostly shows which modules each side of the
-script imports. The script for one check and its single runs were not kept, so that table cannot be repeated from the
-repository. Raw data of the start: [startup](monitor-types-effect-startup.ndjson).
+script imports. [Script and output of the single checks](monitor-types-effect-checks.md); the single rounds were not kept.
+Raw data of the start: [startup](monitor-types-effect-startup.ndjson).
