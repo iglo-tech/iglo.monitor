@@ -1,5 +1,4 @@
 import { SQLiteStore } from "@/server/sqlite-store";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import readline from "readline";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { parseArgs } from "@/server/args";
@@ -16,7 +15,7 @@ const rl = readline.createInterface({
 });
 
 const main = async () => {
-    const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    const store = new SQLiteStore();
     const database = makeDatabaseRuntime(args, store);
 
     try {

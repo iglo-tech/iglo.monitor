@@ -32,7 +32,8 @@ and `iglo/no-throw` allow it. `iglo/no-throw` also allows an `Effect.try` callba
 rolls back by throwing.
 
 `iglo/no-raw-async` and `iglo/no-throw` are off for the Promise edge of the notifications: `http-client.ts`,
-`notification.ts` and `notification-provider-registry.ts`. Code that is not rewritten yet awaits them.
+`notification.ts` and `notification-provider-registry.ts`. Code that is not rewritten yet awaits them. They are off for
+`sqlite-store.ts` too: the `Sqlite` service wraps it, and code that is not rewritten yet calls it.
 
 `iglo/no-process-env` has one file-wide exception: `oxlint.config.ts` turns it off for `src/server/runtime-flags.ts`. A
 comment in `http-client.ts` allows its read of the proxy variables. [Effect

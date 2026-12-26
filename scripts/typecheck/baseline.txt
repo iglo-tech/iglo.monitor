@@ -140,8 +140,6 @@ src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
 src/server/jobs/incremental-vacuum.ts	0	nocheck
 src/server/kafka.ts	0	nocheck
-src/server/model/heartbeat.ts	0	nocheck
-src/server/model/monitor.ts	0	nocheck
 src/server/monitor-types/dns.ts	0	nocheck
 src/server/monitor-types/gamedig.ts	0	nocheck
 src/server/monitor-types/globalping.ts	0	nocheck
@@ -170,7 +168,6 @@ src/server/process-helper.ts	0	nocheck
 src/server/runtime.ts	0	nocheck
 src/server/server.ts	0	nocheck
 src/server/shared-helpers.ts	0	nocheck
-src/server/socket-auth.ts	1
 src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
 src/serviceWorker.ts	0	nocheck

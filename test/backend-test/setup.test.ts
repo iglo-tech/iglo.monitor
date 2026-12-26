@@ -6,7 +6,6 @@ import * as Effect from "effect/Effect";
 import { makeRepositories } from "@/../test/repositories";
 import passwordHash from "@/server/password-hash";
 import { Setup } from "@/server/services/setup";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 const password = "correct horse battery staple 1";
@@ -21,7 +20,7 @@ let runtime: ReturnType<typeof makeRepositories>;
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-setup-"));
-    store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),

@@ -13,13 +13,13 @@ import { Maintenance } from "@/server/maintenance/maintenance";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { log } from "@/server/logger";
 import { dataPathsIn } from "@/server/services/data-directory";
+import { holdStore } from "@/../test/held-store";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { maintenanceSocketHandler } from "@/server/socket-handlers/maintenance-socket-handler";
 import { Maintenances } from "@/server/services/maintenances";
 import { toSqliteError } from "@/server/services/sqlite";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 dayjs.extend(utc);
@@ -54,7 +54,7 @@ const announce = async () => ({});
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-maintenance-transaction-"));
-    store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -196,13 +196,13 @@ const act = (event: "resumeMaintenance" | "pauseMaintenance" | "deleteMaintenanc
         })
     );
 const resume = () => act("resumeMaintenance");
-/** Sends the requests while another transaction is open. The account of the socket changes before that one ends. */
+/** Sends the requests while the database is slow. The account of the socket changes before it answers. */
 const behindTransactionAs = async (account: number | null, requests: Array<() => ReturnType<typeof request>>) => {
-    const transaction = await store.begin();
+    const held = holdStore(store);
     const replies = requests.map((send) => send());
     await Bun.sleep(5);
     socket.userID = account;
-    await transaction.rollback();
+    held.release();
     return Promise.all(replies);
 };
 const behindTransaction = (...requests: Array<() => ReturnType<typeof request>>) => behindTransactionAs(1, requests);
@@ -562,11 +562,11 @@ test(
     async () => {
         const everySecond = { ...maintenance, strategy: "cron", cron: "* * * * * *", durationMinutes: 1 };
         await request("addMaintenance", everySecond);
-        const transaction = await store.begin();
+        const held = holdStore(store);
         const reply = request("editMaintenance", { ...everySecond, id: 1, title: "Edited", cron: "0 0 1 1 *" });
         await Bun.sleep(1200);
         const [{ last_start_date: start }] = maintenances();
-        await transaction.rollback();
+        held.release();
         expect(await reply).toMatchObject({ ok: true });
         expect(start).toBeString();
         expect(await stored()).toMatchObject([{ title: "Edited", cron: "0 0 1 1 *", last_start_date: start }]);
