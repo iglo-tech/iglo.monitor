@@ -3,9 +3,14 @@
 import { describe, test, expect } from "bun:test";
 import { createHmac } from "node:crypto";
 import net from "node:net";
+import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import jwt from "@/server/jwt";
 import passwordHash from "@/server/password-hash";
 import { verify as verifyTotp, encodeSecretForUri } from "@/server/totp";
+
+const verifyToken = (token: string, secret: string) => Result.getOrThrow(jwt.verify(token, secret));
+const matches = (password: string, hash: unknown) => Effect.runPromise(passwordHash.verify(password, hash));
 
 /** The parameters of a hash, and how long its salt and digest are. */
 const shape = (hash: string) => hash.split("$").map((part, index) => (index < 4 ? part : part.length));
@@ -85,35 +90,35 @@ function isUrl(str) {
 describe("native JWT", () => {
     test("signs and verifies object payloads", () => {
         const token = jwt.sign({ username: "admin", h: "abc123" }, "secret");
-        expect(jwt.verify(token, "secret")).toEqual({ username: "admin", h: "abc123" });
+        expect(verifyToken(token, "secret")).toEqual({ username: "admin", h: "abc123" });
     });
 
     test("signs and verifies numeric payloads", () => {
         const token = jwt.sign(42, "secret");
-        expect(jwt.verify(token, "secret")).toBe(42);
+        expect(verifyToken(token, "secret")).toBe(42);
     });
 
     test("rejects invalid signatures", () => {
         const token = jwt.sign({ ok: true }, "secret");
-        expect(() => jwt.verify(token, "wrong-secret")).toThrow("invalid signature");
+        expect(() => verifyToken(token, "wrong-secret")).toThrow("invalid signature");
     });
 
     test.each(["", "a.b", "a.b.c", "a.b.c.d", "!.!.!"])("rejects the malformed token %p", (token) => {
-        expect(() => jwt.verify(token, "secret")).toThrow();
+        expect(() => verifyToken(token, "secret")).toThrow();
     });
 
     test("reads a token whose text needs both alphabets and no padding", () => {
         const claims = { username: "Pąsswörd-熊-🔐???>>>", h: "x" };
         const token = jwt.sign(claims, "secret");
         expect(token).not.toMatch(/[+/=]/);
-        expect(jwt.verify(token, "secret")).toEqual(claims);
+        expect(verifyToken(token, "secret")).toEqual(claims);
     });
 
     test("rejects non-HS256 algorithms", () => {
         const header = btoa(JSON.stringify({ alg: "none", typ: "JWT" })).replace(/=+$/, "");
         const payload = btoa(JSON.stringify({ user: "x" })).replace(/=+$/, "");
         const token = `${header}.${payload}.`;
-        expect(() => jwt.verify(token, "secret")).toThrow("invalid algorithm");
+        expect(() => verifyToken(token, "secret")).toThrow("invalid algorithm");
     });
 });
 
@@ -176,14 +181,14 @@ describe("native password hashes", () => {
     test.each(passwords)("hashes a %s password and verifies it", async (_name, password) => {
         const hash = await passwordHash.generate(password);
         expect(hash).toStartWith("$argon2id$");
-        expect(await passwordHash.verify(password, hash)).toBe(true);
+        expect(await matches(password, hash)).toBe(true);
         expect(passwordHash.needRehash(hash)).toBe(false);
     });
 
     test.each(passwords)("compares a %s password to its last character", async (_name, password) => {
         const hash = await Bun.password.hash(password, { algorithm: "argon2id", memoryCost: 256, timeCost: 1 });
-        expect(await passwordHash.verify(password, hash)).toBe(true);
-        expect(await passwordHash.verify(`${password}x`, hash)).toBe(false);
+        expect(await matches(password, hash)).toBe(true);
+        expect(await matches(`${password}x`, hash)).toBe(false);
     });
 
     test("hashes with the production Argon2id parameters", async () => {
@@ -192,7 +197,7 @@ describe("native password hashes", () => {
         // that real password storage uses (Bun's argon2id default: 64 MiB, t=2).
         const hash = await passwordHash.generate("production-cost");
         expect(hash).toMatch(/^\$argon2id\$v=19\$m=65536,t=2,p=1\$/);
-        expect(await passwordHash.verify("production-cosT", hash)).toBe(false);
+        expect(await matches("production-cosT", hash)).toBe(false);
     });
 
     test("the placeholder is a valid hash with the parameters of a new one", async () => {
@@ -207,16 +212,16 @@ describe("native password hashes", () => {
         const digest = createHmac("sha1", salt).update(password).digest("hex");
         const hash = `sha1$${salt}$1$${digest}`;
 
-        expect(await passwordHash.verify(password, hash)).toBe(true);
-        expect(await passwordHash.verify("wrong-password", hash)).toBe(false);
+        expect(await matches(password, hash)).toBe(true);
+        expect(await matches("wrong-password", hash)).toBe(false);
         expect(passwordHash.needRehash(hash)).toBe(true);
-        expect(await passwordHash.verify(password, `sha1$${salt}$${digest}`)).toBe(true);
+        expect(await matches(password, `sha1$${salt}$${digest}`)).toBe(true);
     });
 
     test.each([null, undefined, 1, "", "text", "sha1", "sha1$salt", "sha1-other$salt$1$digest"])(
         "no password matches %p",
         async (hash) => {
-            expect(await passwordHash.verify("password", hash)).toBe(false);
+            expect(await matches("password", hash)).toBe(false);
         }
     );
 });

@@ -1,6 +1,7 @@
 "use strict";
 
-import type { CheckedBeat, CheckedMonitor } from "@/server/monitor-check";
+import type { CheckedBeat } from "@/server/checked-beat";
+import type { CheckedMonitor } from "@/server/monitor-check";
 import type { SQLiteStore } from "@/server/sqlite-store";
 import type { Settings } from "@/server/settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
@@ -114,10 +115,10 @@ const optionalMonitorDefinitions = {
             new ConditionVariable("message", defaultStringOperators),
             new ConditionVariable("topic", defaultStringOperators),
         ],
-        load: async () => new (await import("@/server/monitor-types/mqtt")).MqttMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/mqtt")).mqttCheck) }),
     },
     smtp: {
-        load: async () => new (await import("@/server/monitor-types/smtp")).SMTPMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/smtp")).smtpCheck) }),
     },
     group: {
         allowCustomStatus: true,
@@ -131,13 +132,13 @@ const optionalMonitorDefinitions = {
         load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/snmp")).snmpCheck) }),
     },
     "grpc-keyword": {
-        load: async () => new (await import("@/server/monitor-types/grpc")).GrpcKeywordMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/grpc")).grpcKeywordCheck) }),
     },
     mongodb: {
         load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/mongodb")).mongodbCheck) }),
     },
     rabbitmq: {
-        load: async () => new (await import("@/server/monitor-types/rabbitmq")).RabbitMqMonitorType(),
+        load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/rabbitmq")).rabbitMqCheck) }),
     },
     "sip-options": {
         load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/sip-options")).sipCheck) }),

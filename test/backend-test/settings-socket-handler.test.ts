@@ -9,7 +9,6 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { makeRealtime } from "@/../test/realtime";
 import type { BunRealtimeSocket, ConnectionData } from "@/server/bun-websocket-server";
-import { createVersionChecker } from "@/server/check-version";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
@@ -65,8 +64,8 @@ async function save(
     const sockets: Array<BunRealtimeSocket> = [];
     realtime.initialize = (socket) => {
         sockets.push(socket);
-        settingsSocketHandler(socket, repositories, realtime, server, settings, createVersionChecker(settings));
-        socket.emit("ready");
+        settingsSocketHandler(socket, repositories, realtime, server, settings);
+        socket.send({ type: "event", event: "ready", args: [] });
     };
     const http = Bun.serve<ConnectionData>({
         hostname: "127.0.0.1",

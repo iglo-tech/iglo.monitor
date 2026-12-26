@@ -2,9 +2,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { changePassword, checkSameLogin, confirmPassword } from "@/server/auth";
-import type { createVersionChecker } from "@/server/check-version";
+import type { VersionChecker } from "@/server/check-version";
 import { sendInfo, sendMaintenanceList } from "@/server/client";
-import type { ServerInfo } from "@/server/client";
+import type { Emitter } from "@/server/bun-websocket-server";
 import { readForm } from "@/server/client-form";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { log } from "@/server/logger";
@@ -21,13 +21,13 @@ import type { Settings } from "@/server/settings";
 import { legacyRequest, NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
 
-type SettingsSocket = Parameters<typeof onRequest>[1] & {
-    emit(event: string, info: ServerInfo): void;
-    readonly id: string;
-    userID: number | null;
-    sessionID: string | null;
-    readonly connected: boolean;
-};
+type SettingsSocket = Parameters<typeof onRequest>[1] &
+    Emitter & {
+        readonly id: string;
+        userID: number | null;
+        sessionID: string | null;
+        readonly connected: boolean;
+    };
 
 type SettingsServer = Omit<IgloMonitorServer, "getLoadedMonitorType"> & {
     getLoadedMonitorType(type: "real-browser"): { resetChrome(): Promise<void> } | null | undefined;
@@ -48,11 +48,12 @@ const incorrectPassword = "Incorrect current password";
 /** The settings of the server, and the password of an account. */
 export function settingsSocketHandler(
     socket: SettingsSocket,
-    runtime: SessionRuntime<AccountRepository | AuthLimits | Maintenances | SessionRepository | SettingsSaves | Sqlite>,
+    runtime: SessionRuntime<
+        AccountRepository | AuthLimits | Maintenances | SessionRepository | SettingsSaves | Sqlite | VersionChecker
+    >,
     io: Parameters<typeof sendMaintenanceList>[0],
     server: SettingsServer,
-    settings: Settings,
-    versionChecker: ReturnType<typeof createVersionChecker>
+    settings: Settings
 ): void {
     /** For after a change that is stored, so a failure must not make it look refused. */
     const disconnectOtherClients = (userID: number) => {
@@ -225,7 +226,7 @@ export function settingsSocketHandler(
                 _args: unknown,
                 { hasMaintenanceList }: { readonly hasMaintenanceList: boolean }
             ) {
-                yield* sendInfo(server, settings, versionChecker, socket);
+                yield* sendInfo(server, settings, socket);
                 if (!hasMaintenanceList) {
                     yield* sendMaintenanceList(io, userID);
                 }

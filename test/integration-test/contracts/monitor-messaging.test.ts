@@ -1,12 +1,6 @@
 import type { Socket } from "bun";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import grpc from "@grpc/grpc-js";
-import protoLoader from "@grpc/proto-loader";
-import { Aedes } from "aedes";
-import fs from "node:fs";
 import net from "node:net";
-import os from "node:os";
-import path from "node:path";
 import { ContractServer } from "./harness";
 import type { Client, Fields } from "./harness";
 import {
@@ -20,7 +14,9 @@ import {
     StandIn,
     UP,
 } from "./monitor-checks";
+import { grpcServer, proto } from "./stand-ins/grpc";
 import { listen, sockets, stopStandIns } from "./stand-ins/mongodb";
+import { mqttBroker } from "./stand-ins/mqtt";
 
 setDefaultTimeout(60_000);
 
@@ -119,33 +115,12 @@ test("smtp: up", async () => {
 });
 
 test("mqtt: the message of a topic decides, and a wrong password is refused", async () => {
-    const broker = await Aedes.createBroker();
-    broker.authenticate = (_client, username, sent, done) =>
-        done(null, username === "user" && sent?.toString() === password);
-    await new Promise<void>((resolve) => {
-        broker.publish({ cmd: "publish", topic: "shop", payload: "open today", qos: 0, retain: true, dup: false }, () =>
-            resolve()
-        );
-    });
-    const sockets = new Set<net.Socket>();
-    const listener = net.createServer((socket) => {
-        sockets.add(socket);
-        socket.on("close", () => sockets.delete(socket));
-        broker.handle(socket);
-    });
-    await new Promise<void>((resolve) => {
-        listener.listen(0, "127.0.0.1", resolve);
-    });
-    const address = listener.address();
-    if (address === null || typeof address === "string") {
-        throw new Error("The broker does not listen on a port");
-    }
-    const { port } = address;
+    using broker = await mqttBroker({ shop: "open today" }, { username: "user", password });
     const mqtt = (values: Fields) =>
         check({
             type: "mqtt",
             hostname: "127.0.0.1",
-            port,
+            port: broker.port,
             mqttTopic: "shop",
             mqttUsername: "user",
             mqttPassword: password,
@@ -153,26 +128,17 @@ test("mqtt: the message of a topic decides, and a wrong password is refused", as
             mqttSuccessMessage: "open",
             ...values,
         });
-    try {
-        expect(await mqtt({})).toEqual({ status: UP, msg: "Topic: shop; Message: open today" });
-        for (const [name, values] of [
-            ["other text", { mqttSuccessMessage: "closed" }],
-            ["no message", { mqttTopic: "other", timeout: 2 }],
-            ["wrong password", { mqttPassword: wrongPassword }],
-        ] as const) {
-            const result = await mqtt(values);
-            expect(result.status).toBe(DOWN);
-            expect(result.msg).toMatchSnapshot(name);
-        }
-        const deadline = Date.now() + 5000;
-        while (sockets.size > 0 && Date.now() < deadline) {
-            await Bun.sleep(20);
-        }
-        expect(sockets.size).toBe(0);
-    } finally {
-        listener.close();
-        broker.close();
+    expect(await mqtt({})).toEqual({ status: UP, msg: "Topic: shop; Message: open today" });
+    for (const [name, values] of [
+        ["other text", { mqttSuccessMessage: "closed" }],
+        ["no message", { mqttTopic: "other", timeout: 2 }],
+        ["wrong password", { mqttPassword: wrongPassword }],
+    ] as const) {
+        const result = await mqtt(values);
+        expect(result.status).toBe(DOWN);
+        expect(result.msg).toMatchSnapshot(name);
     }
+    expect(await broker.allClosed()).toBe(true);
 });
 
 test("rabbitmq: healthy, an alarm and a wrong password", async () => {
@@ -207,52 +173,6 @@ test("rabbitmq: healthy, an alarm and a wrong password", async () => {
         expect(result.msg.replaceAll(String(target.port), "<port>")).toMatchSnapshot(name);
     }
 });
-
-const proto = `
-syntax = "proto3";
-package test;
-service Shop { rpc Echo (Text) returns (Text); }
-message Text { string message = 1; }
-`;
-
-function isService(
-    definition: protoLoader.AnyDefinition
-): definition is protoLoader.AnyDefinition & grpc.ServiceDefinition {
-    return "Echo" in definition;
-}
-
-/**
- * A gRPC server that answers `Echo` with what it was sent: never if that is "mute", after two seconds if it starts with
- * "slow".
- */
-async function grpcServer() {
-    const muted = Promise.withResolvers<void>();
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-proto-"));
-    const file = path.join(directory, "shop.proto");
-    fs.writeFileSync(file, proto);
-    const service = protoLoader.loadSync(file)["test.Shop"];
-    fs.rmSync(directory, { recursive: true, force: true });
-    if (!service || !isService(service)) {
-        throw new Error("The protobuf file has no Shop service");
-    }
-    const target = new grpc.Server();
-    target.addService(service, {
-        Echo: (call: { request: { message: string } }, reply: (error: null, value: unknown) => void) => {
-            const { message } = call.request;
-            if (message === "mute") {
-                muted.resolve();
-            } else {
-                setTimeout(() => reply(null, call.request), message.startsWith("slow") ? 2000 : 0);
-            }
-        },
-    });
-    const port = await new Promise<number>((resolve, reject) => {
-        target.bindAsync("127.0.0.1:0", grpc.ServerCredentials.createInsecure(), (error, bound) =>
-            error ? reject(error) : resolve(bound)
-        );
-    });
-    return { port, muted: muted.promise, stop: () => target.forceShutdown() };
-}
 
 function grpcCheck(port: number, values: Fields = {}) {
     return check({
