@@ -1,4 +1,7 @@
-import { describe, test, expect, beforeAll, afterAll, setDefaultTimeout } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll, afterEach, setDefaultTimeout } from "bun:test";
+import net from "node:net";
+import { eventually } from "@/../test/integration-test/contracts/monitor-checks";
+import { listen, sockets, stopStandIns } from "@/../test/integration-test/contracts/stand-ins/mongodb";
 import { OracleDbContainer, type StartedOracleDbContainer } from "@testcontainers/oraclefree";
 import { asClass } from "@/../test/prepared-checks";
 import { oracledbCheck } from "@/server/monitor-types/oracledb";
@@ -63,6 +66,8 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
             container = oracle.container;
             connectString = oracle.connectString;
         });
+
+        afterEach(stopStandIns);
 
         afterAll(async () => {
             if (container) {
@@ -217,6 +222,39 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
                 new Error("Database connection/query failed: Multiple columns were found, expected only one value")
             );
             expect(heartbeat.status).toBe(PENDING);
+        });
+
+        // The driver only gives its connection after the login, so a stop during the login closes it afterwards.
+        test.each([
+            ["during the login", "SELECT 1 FROM DUAL", 0],
+            ["during a query", "BEGIN DBMS_SESSION.SLEEP(30); END;", 1500],
+        ])("a stop %s leaves no connection open", async (_name, databaseQuery, delay) => {
+            const [address = "", service] = connectString.split("/");
+            const [host = "", port] = address.split(":");
+            let accepted = 0;
+            const proxy = await listen((socket) => {
+                accepted++;
+                const target = net.connect(Number(port), host);
+                socket.pipe(target).pipe(socket);
+                socket.on("close", () => target.destroy());
+                target.on("error", () => socket.destroy());
+            });
+            const monitor = createMonitor({
+                databaseConnectionString: `127.0.0.1:${proxy}/${service}`,
+                databaseQuery,
+                timeout: 20,
+            });
+            const stop = new AbortController();
+            const stopped = Promise.allSettled([
+                asClass(oracledbCheck).check(monitor, createHeartbeat(), {}, stop.signal),
+            ]);
+            expect(await eventually(() => accepted > 0)).toBe(true);
+            await Bun.sleep(delay);
+            expect(sockets.size).toBe(1);
+            stop.abort();
+
+            expect(await stopped).toMatchObject([{ status: "rejected" }]);
+            expect(await eventually(() => sockets.size === 0, delay === 0 ? 10_000 : 1000)).toBe(true);
         });
     }
 );
