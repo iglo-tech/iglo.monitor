@@ -1,13 +1,20 @@
-// @ts-nocheck
-
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { connect, ctx, maintenance, registerCleanup, startApp, stopApp } from "./harness";
+import { number, record } from "@/../test/integration-test/contracts/harness";
+import type { Fields } from "@/../test/integration-test/contracts/harness";
+import { connect, ctx, maintenance, registerCleanup, startApp, stopApp, userID } from "./harness";
 
 registerCleanup();
+
+const ascending = (ids: Array<number>) => ids.sort((a, b) => a - b);
+
+/** The IDs of the monitors in a reply. */
+function monitorIDs({ monitors }: Fields) {
+    return Array.isArray(monitors) ? ascending(monitors.map((monitor) => number(record(monitor).id))) : monitors;
+}
 
 describe("maintenance ownership boundaries", () => {
     test("commits each mutation once when a malformed legacy timezone is present", async () => {
@@ -18,7 +25,7 @@ describe("maintenance ownership boundaries", () => {
         await stopApp();
 
         const db = new Database(path.join(ctx.dataDir, "kuma.db"));
-        const ownerID = db.query("SELECT id FROM user WHERE username = ?").get("owner").id;
+        const ownerID = userID(db, "owner");
         const insertMaintenance = db.query(
             "INSERT INTO maintenance (title, description, user_id, active, strategy, weekdays, days_of_month, timezone) VALUES (?, '', ?, ?, 'manual', '[]', '[]', ?)"
         );
@@ -43,12 +50,14 @@ describe("maintenance ownership boundaries", () => {
             { monitors: [] }
         );
         const stateDB = new Database(path.join(ctx.dataDir, "kuma.db"), { readonly: true });
-        const addedID = stateDB.query("SELECT id FROM maintenance WHERE title = ?").get("Added once").id;
+        const addedID = number(
+            record(stateDB.query("SELECT id FROM maintenance WHERE title = ?").get("Added once")).id
+        );
         stateDB.close();
         const pauseReplies = await owner.requestReplies("pauseMaintenance", addedID);
-        const paused = (await owner.request("getMaintenance", addedID)).maintenance.active;
+        const paused = record((await owner.request("getMaintenance", addedID)).maintenance).active;
         const resumeReplies = await owner.requestReplies("resumeMaintenance", addedID);
-        const resumed = (await owner.request("getMaintenance", addedID)).maintenance.active;
+        const resumed = record((await owner.request("getMaintenance", addedID)).maintenance).active;
         const deleteReplies = await owner.requestReplies("deleteMaintenance", addedID);
 
         expect({ editReplies, addReplies, pauseReplies, resumeReplies, deleteReplies }).toEqual({
@@ -60,11 +69,11 @@ describe("maintenance ownership boundaries", () => {
         });
         expect(paused).toBe(false);
         expect(resumed).toBe(true);
-        expect((await owner.request("getMaintenance", existingID)).maintenance.title).toBe("After edit");
+        expect(record((await owner.request("getMaintenance", existingID)).maintenance).title).toBe("After edit");
 
         const listEvent = owner.nextEvent("maintenanceList");
         expect((await owner.request("getMaintenanceList")).ok).toBe(true);
-        const listed = await listEvent;
+        const listed = record(await listEvent);
         expect(listed).toMatchObject({
             [legacyID]: { id: legacyID, title: "Malformed legacy", timezoneOption: "Mars/Olympus" },
             [existingID]: { id: existingID, title: "After edit" },
@@ -89,7 +98,7 @@ describe("maintenance ownership boundaries", () => {
         await stopApp();
 
         const db = new Database(path.join(ctx.dataDir, "kuma.db"));
-        const ownerID = db.query("SELECT id FROM user WHERE username = ?").get("owner").id;
+        const ownerID = userID(db, "owner");
         db.query("INSERT INTO user (username, password, active) VALUES (?, ?, ?)").run(
             "other",
             await Bun.password.hash("other-password", { algorithm: "argon2id" }),
@@ -98,7 +107,7 @@ describe("maintenance ownership boundaries", () => {
         db.query(
             "INSERT INTO monitor (name, active, user_id, interval, type, kafka_producer_brokers, kafka_producer_sasl_options, rabbitmq_nodes, conditions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
         ).run("Owner monitor", 1, ownerID, 60, "manual", "[]", "{}", "[]", "[]");
-        const monitorID = db.query("SELECT id FROM monitor WHERE user_id = ?").get(ownerID).id;
+        const monitorID = number(record(db.query("SELECT id FROM monitor WHERE user_id = ?").get(ownerID)).id);
         db.close();
 
         port = await startApp();
@@ -115,9 +124,9 @@ describe("maintenance ownership boundaries", () => {
         expect((await anonymous.request("addMaintenance", maintenance())).ok).toBe(false);
         const created = await owner.request("addMaintenance", maintenance());
         expect(created).toEqual({ ok: true, msg: "successAdded", msgi18n: true, maintenanceID: expect.any(Number) });
-        const id = created.maintenanceID;
+        const id = number(created.maintenanceID);
         expect((await owner.request("addMonitorMaintenance", id, [{ id: monitorID }])).ok).toBe(true);
-        expect((await owner.request("addMonitorMaintenance", id, [{ id: monitorID }, { id: 999999 }])).ok).toBe(false);
+        expect((await owner.request("addMonitorMaintenance", id, [{ id: monitorID }, { id: 999_999 }])).ok).toBe(false);
         expect((await owner.request("getMonitorMaintenance", id)).monitors).toEqual([{ id: monitorID }]);
 
         for (const schedule of [
@@ -161,7 +170,7 @@ describe("maintenance ownership boundaries", () => {
         const list = other.nextEvent("maintenanceList");
         expect((await other.request("getMaintenanceList")).ok).toBe(true);
         expect(await list).toEqual({});
-        for (const [event, args] of [
+        const foreignRequests: Array<[string, Array<unknown>]> = [
             ["getMaintenance", [id]],
             ["editMaintenance", [{ ...maintenance(), id, title: "Stolen" }]],
             ["getMonitorMaintenance", [id]],
@@ -169,11 +178,12 @@ describe("maintenance ownership boundaries", () => {
             ["pauseMaintenance", [id]],
             ["resumeMaintenance", [id]],
             ["deleteMaintenance", [id]],
-        ]) {
+        ];
+        for (const [event, args] of foreignRequests) {
             expect((await other.request(event, ...args)).ok).toBe(false);
         }
 
-        expect((await owner.request("getMaintenance", id)).maintenance.title).toBe("Owner-only maintenance");
+        expect(record((await owner.request("getMaintenance", id)).maintenance).title).toBe("Owner-only maintenance");
         expect((await owner.request("getMonitorMaintenance", id)).monitors).toEqual([{ id: monitorID }]);
     }, 120_000);
 
@@ -185,13 +195,13 @@ describe("maintenance ownership boundaries", () => {
         await stopApp();
 
         const db = new Database(path.join(ctx.dataDir, "kuma.db"));
-        const ownerID = db.query("SELECT id FROM user WHERE username = ?").get("owner").id;
+        const ownerID = userID(db, "owner");
         db.query("INSERT INTO user (username, password, active) VALUES (?, ?, ?)").run(
             "other",
             await Bun.password.hash("other-password", { algorithm: "argon2id" }),
             1
         );
-        const otherID = db.query("SELECT id FROM user WHERE username = ?").get("other").id;
+        const otherID = userID(db, "other");
         const insertMonitor = db.query(
             "INSERT INTO monitor (name, active, user_id, interval, type, kafka_producer_brokers, kafka_producer_sasl_options, rabbitmq_nodes, conditions) VALUES (?, 0, ?, 60, ?, '[]', '{}', '[]', '[]')"
         );
@@ -222,14 +232,13 @@ describe("maintenance ownership boundaries", () => {
                 monitors: [{ id: monitorID }, { id: monitorID }, { id: groupID }],
             }
         );
-        const id = created.maintenanceID;
-        expect(typeof id).toBe("number");
+        const id = number(created.maintenanceID);
         expect(created).toMatchObject({ ok: true });
         const createdMonitors = await owner.request("getMonitorMaintenance", id);
         expect(createdMonitors).toMatchObject({ ok: true });
-        expect(createdMonitors.monitors.map(({ id }) => id).sort()).toEqual([monitorID, groupID].sort());
+        expect(monitorIDs(createdMonitors)).toEqual(ascending([monitorID, groupID]));
 
-        const before = (await owner.request("getMaintenance", id)).maintenance;
+        const before = record((await owner.request("getMaintenance", id)).maintenance);
         const rejectedEdit = await owner.request(
             "editMaintenance",
             { ...before, title: "Must roll back" },
@@ -238,10 +247,8 @@ describe("maintenance ownership boundaries", () => {
             }
         );
         expect(rejectedEdit.ok).toBe(false);
-        expect((await owner.request("getMaintenance", id)).maintenance.title).toBe("Atomic relations");
-        expect((await owner.request("getMonitorMaintenance", id)).monitors.map(({ id }) => id).sort()).toEqual(
-            [monitorID, groupID].sort()
-        );
+        expect(record((await owner.request("getMaintenance", id)).maintenance).title).toBe("Atomic relations");
+        expect(monitorIDs(await owner.request("getMonitorMaintenance", id))).toEqual(ascending([monitorID, groupID]));
 
         const saved = await owner.request(
             "editMaintenance",
@@ -251,7 +258,7 @@ describe("maintenance ownership boundaries", () => {
             }
         );
         expect(saved.ok).toBe(true);
-        expect((await owner.request("getMaintenance", id)).maintenance.title).toBe("Atomic relations edited");
+        expect(record((await owner.request("getMaintenance", id)).maintenance).title).toBe("Atomic relations edited");
         expect((await owner.request("getMonitorMaintenance", id)).monitors).toEqual([{ id: groupID }]);
 
         expect((await owner.request("deleteMaintenance", id)).ok).toBe(true);
@@ -304,7 +311,7 @@ describe("maintenance ownership boundaries", () => {
             durationMinutes: 10,
         });
         expect(cron.ok).toBe(true);
-        const before = (await owner.request("getMaintenance", cron.maintenanceID)).maintenance;
+        const before = record((await owner.request("getMaintenance", cron.maintenanceID)).maintenance);
         const failed = await owner.request("editMaintenance", {
             ...before,
             strategy: "recurring-weekday",
@@ -323,16 +330,16 @@ describe("maintenance ownership boundaries", () => {
 
         await stopApp();
         const db = new Database(path.join(ctx.dataDir, "kuma.db"));
-        expect(db.query("SELECT strategy, cron, active FROM maintenance WHERE id = ?").get(cron.maintenanceID)).toEqual(
-            {
-                strategy: "cron",
-                cron: "0 10 * * *",
-                active: 1,
-            }
-        );
         expect(
-            db.query("SELECT last_start_date FROM maintenance WHERE id = ?").get(paused.maintenanceID).last_start_date
-        ).toBeNull();
+            db.query("SELECT strategy, cron, active FROM maintenance WHERE id = ?").get(number(cron.maintenanceID))
+        ).toEqual({
+            strategy: "cron",
+            cron: "0 10 * * *",
+            active: 1,
+        });
+        expect(
+            db.query("SELECT last_start_date FROM maintenance WHERE id = ?").get(number(paused.maintenanceID))
+        ).toEqual({ last_start_date: null });
         db.close();
 
         port = await startApp();

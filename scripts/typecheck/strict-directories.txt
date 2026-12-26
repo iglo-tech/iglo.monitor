@@ -61,3 +61,5 @@ src/server/sqlite-store.ts
 src/server/monitor-tree.ts
 src/server/monitor-conditions
 src/server/alert-details.ts
+test/integration-test/auth-security
+test/integration-test/maintenance

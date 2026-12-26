@@ -203,7 +203,6 @@ test/backend-test/notification-provider-metadata.test.ts	0	nocheck
 test/backend-test/oauth-client-credentials.test.ts	0	nocheck
 test/backend-test/ping-chart.test.ts	0	nocheck
 test/backend-test/proxy-validation.test.ts	0	nocheck
-test/backend-test/public-feature-removal.test.ts	5
 test/backend-test/real-browser-monitor-lifecycle.test.ts	0	nocheck
 test/backend-test/runtime-registry-callsite.test.ts	0	nocheck
 test/backend-test/schema.test.ts	0	nocheck
@@ -221,13 +220,6 @@ test/e2e/specs/notification-dialog.spec.ts	0	nocheck
 test/e2e/specs/setup-process.once.ts	0	nocheck
 test/e2e/specs/sqlite-snapshot.spec.ts	0	nocheck
 test/e2e/util-test.ts	0	nocheck
-test/integration-test/auth-security/harness.ts	0	nocheck
-test/integration-test/auth-security/passwords.test.ts	0	nocheck
-test/integration-test/auth-security/rate-limits.test.ts	0	nocheck
-test/integration-test/auth-security/sessions.test.ts	0	nocheck
-test/integration-test/maintenance/harness.ts	0	nocheck
-test/integration-test/maintenance/mutations.test.ts	0	nocheck
-test/integration-test/maintenance/windows.test.ts	0	nocheck
 test/integration-test/monitor-null-json-fields.test.ts	0	nocheck
 test/integration-test/notification-provider-binary.test.ts	0	nocheck
 test/manual-test-grpc/simple-grpc-server.ts	2

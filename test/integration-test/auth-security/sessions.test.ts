@@ -1,10 +1,9 @@
-// @ts-nocheck
-
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { number, record, string } from "@/../test/integration-test/contracts/harness";
 import { connectRealtime, ctx, lowCostPasswordHash, registerCleanup, startApp, stopApp, totp } from "./harness";
 
 setDefaultTimeout(60_000);
@@ -24,7 +23,7 @@ describe("production authentication boundaries", () => {
 
         expect(results.filter((result) => result.ok)).toHaveLength(1);
         const database = new Database(path.join(ctx.dataDir, "kuma.db"), { readonly: true });
-        expect(database.query("SELECT COUNT(*) AS count FROM user").get().count).toBe(1);
+        expect(database.query("SELECT COUNT(*) AS count FROM user").get()).toEqual({ count: 1 });
         database.close();
     }, 120_000);
 
@@ -54,7 +53,7 @@ describe("production authentication boundaries", () => {
         });
         expect(login.ok).toBe(true);
 
-        await winner.socket.request("logout");
+        await winner.socket.exchange("logout");
         const replaySocket = await connectRealtime(port);
         expect((await replaySocket.request("loginByToken", login.token)).ok).toBe(false);
 
@@ -68,7 +67,7 @@ describe("production authentication boundaries", () => {
         await stopApp();
         const db = new Database(path.join(ctx.dataDir, "kuma.db"));
         expect(db.query("SELECT * FROM setting WHERE `key` LIKE 'session:%'").all()).toHaveLength(1);
-        const ownerID = db.query("SELECT id FROM user WHERE username = ?").get(winner.username).id;
+        const ownerID = number(record(db.query("SELECT id FROM user WHERE username = ?").get(winner.username)).id);
         db.query(
             `
                 INSERT INTO monitor (
@@ -94,9 +93,11 @@ describe("production authentication boundaries", () => {
         });
         expect(ownerKey).toMatchObject({ ok: true });
         const keyDatabase = new Database(path.join(ctx.dataDir, "kuma.db"), { readonly: true });
-        const storedOwnerKey = keyDatabase.query("SELECT key, user_id FROM api_key WHERE id = ?").get(ownerKey.keyID);
+        const storedOwnerKey = record(
+            keyDatabase.query("SELECT key, user_id FROM api_key WHERE id = ?").get(number(ownerKey.keyID))
+        );
         keyDatabase.close();
-        expect(storedOwnerKey.key).not.toContain(ownerKey.key.split("_")[1]);
+        expect(storedOwnerKey.key).not.toContain(string(ownerKey.key).split("_")[1]);
         expect(storedOwnerKey.key).toStartWith("$argon2id$");
         expect(storedOwnerKey.user_id).toBe(ownerID);
         const ownerList = await restarted.request("getAPIKeyList");
@@ -121,7 +122,9 @@ describe("production authentication boundaries", () => {
         });
         await restarted.request("disableAPIKey", otherKey.keyID);
         const keyState = new Database(path.join(ctx.dataDir, "kuma.db"), { readonly: true });
-        expect(keyState.query("SELECT active FROM api_key WHERE id = ?").get(otherKey.keyID)).toEqual({ active: 1 });
+        expect(keyState.query("SELECT active FROM api_key WHERE id = ?").get(number(otherKey.keyID))).toEqual({
+            active: 1,
+        });
         keyState.close();
         expect((await other.request("disableAPIKey", otherKey.keyID)).ok).toBe(true);
         expect((await other.request("enableAPIKey", otherKey.keyID)).ok).toBe(true);
@@ -193,7 +196,7 @@ describe("production authentication boundaries", () => {
         expect((await socket.request("verifyToken", token, "new-admin-password")).valid).toBe(false);
         expect((await socket.request("save2FA", "new-admin-password")).ok).toBe(true);
 
-        await socket.request("logout");
+        await socket.exchange("logout");
         const twoFactorLogin = await connectRealtime(port);
         expect(
             await twoFactorLogin.request("login", {
@@ -262,7 +265,7 @@ describe("production authentication boundaries", () => {
         const setupToken = totp(prepared.uri);
         expect((await setupSocket.request("verifyToken", setupToken, "admin-password")).valid).toBe(true);
         expect((await setupSocket.request("save2FA", "admin-password")).ok).toBe(true);
-        await setupSocket.request("logout");
+        await setupSocket.exchange("logout");
 
         const loginToken = totp(prepared.uri, 1);
         const first = await connectRealtime(port);
@@ -285,7 +288,7 @@ describe("production authentication boundaries", () => {
         database.close();
 
         const replay = await connectRealtime(port);
-        expect((await replay.request("loginByToken", winner.token)).ok).toBe(true);
+        expect((await replay.request("loginByToken", record(winner).token)).ok).toBe(true);
     }, 120_000);
 
     test("binds a pending 2FA secret to its socket and rejects replacement saves", async () => {
@@ -333,7 +336,9 @@ describe("production authentication boundaries", () => {
         expect((await first.request("save2FA", "admin-password")).ok).toBe(false);
 
         const database = new Database(path.join(ctx.dataDir, "kuma.db"), { readonly: true });
-        expect(database.query("SELECT twofa_status FROM user WHERE username = 'admin'").get().twofa_status).toBe(0);
+        expect(database.query("SELECT twofa_status FROM user WHERE username = 'admin'").get()).toEqual({
+            twofa_status: 0,
+        });
         database.close();
 
         const tokenB = totp(preparedB.uri, tokenA === totp(preparedB.uri) ? 1 : 0);
@@ -370,16 +375,18 @@ describe("production authentication boundaries", () => {
         );
         expect(added).toMatchObject({ ok: true, msg: "Saved.", msgi18n: true, id: expect.any(Number) });
         using db = new Database(path.join(ctx.dataDir, "kuma.db"), { readonly: true });
-        const savedNotification = db.query("SELECT name, config FROM notification WHERE id = ?").get(added.id);
+        const savedNotification = record(
+            db.query("SELECT name, config FROM notification WHERE id = ?").get(number(added.id))
+        );
         expect(savedNotification.name).toBe("Local webhook");
-        expect(JSON.parse(savedNotification.config).resendInterval).toBe(5);
+        expect(record(JSON.parse(string(savedNotification.config))).resendInterval).toBe(5);
 
         expect(await socket.request("deleteNotification", added.id)).toEqual({
             ok: true,
             msg: "successDeleted",
             msgi18n: true,
         });
-        expect(db.query("SELECT id FROM notification WHERE id = ?").get(added.id)).toBeNull();
+        expect(db.query("SELECT id FROM notification WHERE id = ?").get(number(added.id))).toBeNull();
     });
 
     test("disabled authentication requires a password to enter and restores the boundary when re-enabled", async () => {
