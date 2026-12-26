@@ -1,5 +1,6 @@
-import { describe, test, expect, beforeAll, afterAll, afterEach, setDefaultTimeout } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll, afterEach, spyOn, setDefaultTimeout } from "bun:test";
 import net from "node:net";
+import oracledb from "oracledb";
 import { eventually } from "@/../test/integration-test/contracts/monitor-checks";
 import { listen, sockets, stopStandIns } from "@/../test/integration-test/contracts/stand-ins/mongodb";
 import { OracleDbContainer, type StartedOracleDbContainer } from "@testcontainers/oraclefree";
@@ -232,10 +233,13 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
             const [address = "", service] = connectString.split("/");
             const [host = "", port] = address.split(":");
             let accepted = 0;
+            const answers = Promise.withResolvers<void>();
+            const isInLogin = delay === 0;
             const proxy = await listen((socket) => {
                 accepted++;
                 const target = net.connect(Number(port), host);
-                socket.pipe(target).pipe(socket);
+                socket.pipe(target);
+                void answers.promise.then(() => target.pipe(socket));
                 socket.on("close", () => target.destroy());
                 target.on("error", () => socket.destroy());
             });
@@ -244,17 +248,25 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
                 databaseQuery,
                 timeout: 20,
             });
+            // The driver also closes a connection that the garbage collector finds. The spy keeps it from being found.
+            using logins = spyOn(oracledb, "getConnection");
             const stop = new AbortController();
             const stopped = Promise.allSettled([
                 asClass(oracledbCheck).check(monitor, createHeartbeat(), {}, stop.signal),
             ]);
             expect(await eventually(() => accepted > 0)).toBe(true);
-            await Bun.sleep(delay);
+            if (!isInLogin) {
+                answers.resolve();
+                await Bun.sleep(delay);
+            }
             expect(sockets.size).toBe(1);
             stop.abort();
 
             expect(await stopped).toMatchObject([{ status: "rejected" }]);
-            expect(await eventually(() => sockets.size === 0, delay === 0 ? 10_000 : 1000)).toBe(true);
+            // The login goes on, and gives a connection that nobody waits for.
+            answers.resolve();
+            expect(await eventually(() => sockets.size === 0, isInLogin ? 10_000 : 1000)).toBe(true);
+            expect(logins).toHaveBeenCalledTimes(1);
         });
     }
 );
