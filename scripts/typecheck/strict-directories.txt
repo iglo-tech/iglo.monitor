@@ -132,3 +132,4 @@ src/util/favicon-badge.ts
 src/util/dev-base-url.ts
 src/util/event-emitter.ts
 src/util/native-websocket-client.ts
+test/e2e

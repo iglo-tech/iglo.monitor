@@ -1,11 +1,22 @@
-// @ts-nocheck
-
 import { expect, test } from "@playwright/test";
+import type { ComponentPublicInstance } from "vue";
+import type { Answer, AnsweredName, Requests } from "@/wire/events";
 import { createManualMonitor, login, restoreSqliteSnapshot, selectAffectedMonitor } from "../util-test";
 
+declare global {
+    interface Window {
+        __maintenanceSubmitCallback?: (reply: Answer<"editMaintenance">) => void;
+    }
+}
+
+/** The element that Vue renders the app into, with the app that Vue keeps there. */
+interface AppRoot extends HTMLElement {
+    _vnode: { component: { proxy: ComponentPublicInstance } };
+}
+
 test.describe("Maintenance", () => {
-    test.beforeEach(async ({ page }) => {
-        await restoreSqliteSnapshot(page);
+    test.beforeEach(async () => {
+        await restoreSqliteSnapshot();
     });
 
     test("creates, pauses, resumes, and deletes a manual maintenance window", async ({ page }) => {
@@ -35,8 +46,8 @@ test.describe("Maintenance", () => {
     });
 
     test("renders the dynamic inputs for every supported strategy without page errors", async ({ page }) => {
-        const pageErrors = [];
-        const consoleErrors = [];
+        const pageErrors: Array<string> = [];
+        const consoleErrors: Array<string> = [];
         page.on("pageerror", (error) => pageErrors.push(error.message));
         page.on("console", (message) => {
             if (message.type() === "error") {
@@ -78,8 +89,8 @@ test.describe("Maintenance", () => {
     });
 
     test("ignores a delayed edit response after the reused route becomes add", async ({ page }) => {
-        const pageErrors = [];
-        const consoleErrors = [];
+        const pageErrors: Array<string> = [];
+        const consoleErrors: Array<string> = [];
         page.on("pageerror", (error) => pageErrors.push(error.message));
         page.on("console", (message) => {
             if (message.type() === "error") {
@@ -101,26 +112,30 @@ test.describe("Maintenance", () => {
         const row = page.locator(".item").filter({ hasText: "Stale submit" });
         await row.getByRole("link", { name: "Edit this maintenance schedule" }).click();
         await expect(page.locator(".multiselect__tag")).toHaveText(monitorName);
-        await page.evaluate(() => {
-            const socket = window.app._vnode.component.proxy.appStore.getSocket();
+        await page.locator("#app").evaluate((app: AppRoot) => {
+            const socket = app._vnode.component.proxy.appStore.getSocket();
             const request = socket.request.bind(socket);
-            socket.request = (event, args) => {
-                if (event !== "editMaintenance") {
-                    return request(event, args);
-                }
-                return new Promise((resolve) => {
-                    window.__maintenanceSubmitCallback = (reply) => resolve({ reply });
-                });
-            };
+            Object.assign(socket, {
+                request: <Name extends AnsweredName>(event: Name, args: Requests[Name]["args"]) => {
+                    if (event !== "editMaintenance") {
+                        return request(event, args);
+                    }
+                    return new Promise((resolve) => {
+                        window.__maintenanceSubmitCallback = (reply) => resolve({ reply });
+                    });
+                },
+            });
         });
         await page.locator("#monitor-submit-btn").click();
         await expect.poll(() => page.evaluate(() => typeof window.__maintenanceSubmitCallback)).toBe("function");
-        await page.evaluate(() => window.app._vnode.component.proxy.$router.push("/add-maintenance"));
+        await page
+            .locator("#app")
+            .evaluate((app: AppRoot) => app._vnode.component.proxy.$router.push("/add-maintenance"));
         await page.waitForURL("/add-maintenance");
         await expect(page.locator("#monitor-submit-btn")).toBeEnabled();
         await expect(page.locator(".multiselect__tag")).toHaveCount(0);
         await page.evaluate(() =>
-            window.__maintenanceSubmitCallback({
+            window.__maintenanceSubmitCallback?.({
                 ok: true,
                 msg: "Saved.",
                 msgi18n: true,
@@ -152,8 +167,8 @@ test.describe("Maintenance", () => {
         await expect(row).toBeVisible();
         await expect(row.locator(".start-error")).toHaveCount(0);
         // The server only refuses a pattern that is stored already, so the page gets the reason here.
-        await page.evaluate(() => {
-            const { appStore } = window.app._vnode.component.proxy;
+        await page.locator("#app").evaluate((app: AppRoot) => {
+            const { appStore } = app._vnode.component.proxy;
             Object.values(appStore.maintenanceList)[0].startError = "CronPattern: refused";
         });
         await expect(row.locator(".start-error")).toHaveText("This maintenance does not run: CronPattern: refused");
@@ -161,8 +176,8 @@ test.describe("Maintenance", () => {
         await page.setViewportSize({ width: 390, height: 844 });
         // The page switches to the phone layout only after it has handled the resize.
         await expect(page.locator(".bottom-nav")).toBeVisible();
-        await page.evaluate(() => {
-            const { appStore } = window.app._vnode.component.proxy;
+        await page.locator("#app").evaluate((app: AppRoot) => {
+            const { appStore } = app._vnode.component.proxy;
             Object.values(appStore.maintenanceList)[0].startError = `CronPattern: ${"1,".repeat(100)}5L`;
         });
         await expect(row.locator(".start-error")).toContainText("1,5L");
@@ -207,8 +222,8 @@ test.describe("Maintenance", () => {
         await login(page);
         await createManualMonitor(page, monitorName);
 
-        const pageErrors = [];
-        const consoleErrors = [];
+        const pageErrors: Array<string> = [];
+        const consoleErrors: Array<string> = [];
         page.on("pageerror", (error) => pageErrors.push(error.message));
         page.on("console", (message) => {
             if (message.type() === "error") {
@@ -216,7 +231,7 @@ test.describe("Maintenance", () => {
             }
         });
 
-        const schedules = [
+        const schedules: Array<[strategy: string, configure: () => Promise<void>]> = [
             ["manual", async () => {}],
             ["single", async () => {}],
             ["cron", async () => {}],

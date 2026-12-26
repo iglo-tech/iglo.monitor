@@ -1,17 +1,19 @@
-// @ts-nocheck
-
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { createHmac } from "node:crypto";
 import { expectAfterPassword, login, restoreSqliteSnapshot } from "../util-test";
 
-function totp(uri, offset = 0) {
-    const encoded = new URL(uri).searchParams.get("secret");
+function totp(uri: string | null, offset = 0) {
+    const encoded = new URL(uri ?? "").searchParams.get("secret");
+    if (!encoded) {
+        throw new Error("The URI for 2FA has no secret.");
+    }
     const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     let bits = "";
     for (const character of encoded) {
         bits += alphabet.indexOf(character).toString(2).padStart(5, "0");
     }
-    const secret = Buffer.from(bits.match(/.{8}/g).map((byte) => Number.parseInt(byte, 2)));
+    const secret = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => Number.parseInt(byte, 2)));
     const counter = Math.floor(Date.now() / 30_000) + offset;
     const buffer = Buffer.alloc(8);
     buffer.writeUInt32BE(Math.floor(counter / 0x100000000), 0);
@@ -21,7 +23,7 @@ function totp(uri, offset = 0) {
     return String((digest.readUInt32BE(index) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
 
-async function expectBootstrapModalCleanup(page) {
+async function expectBootstrapModalCleanup(page: Page) {
     await expect(page.locator(".modal.show")).toHaveCount(0);
     await expect(page.locator(".modal-backdrop")).toHaveCount(0);
     await expect(page.locator("body")).not.toHaveClass(/modal-open/);

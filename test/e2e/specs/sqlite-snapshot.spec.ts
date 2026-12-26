@@ -1,5 +1,3 @@
-// @ts-nocheck
-
 import { expect, test } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -16,19 +14,10 @@ function readErrorLog() {
 }
 
 async function startHeartbeatBarrier() {
-    let arrive;
-    let release;
     let blocked = true;
-    let drop;
-    const dropped = new Promise((resolve) => {
-        drop = resolve;
-    });
-    const arrived = new Promise((resolve) => {
-        arrive = resolve;
-    });
-    const released = new Promise((resolve) => {
-        release = resolve;
-    });
+    const { promise: dropped, resolve: drop } = Promise.withResolvers<void>();
+    const { promise: arrived, resolve: arrive } = Promise.withResolvers<void>();
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
     const server = http.createServer(async (_request, response) => {
         arrive();
         response.on("close", () => {
@@ -42,7 +31,12 @@ async function startHeartbeatBarrier() {
         response.writeHead(200, { "Content-Type": "text/plain" });
         response.end("heartbeat released");
     });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+    const address = server.address();
+    if (address === null || typeof address === "string") {
+        throw new Error("The server has no port.");
+    }
 
     return {
         arrived,
@@ -51,7 +45,7 @@ async function startHeartbeatBarrier() {
             blocked = false;
             release();
         },
-        url: `http://127.0.0.1:${server.address().port}`,
+        url: `http://127.0.0.1:${address.port}`,
         close: () => new Promise((resolve) => server.close(resolve)),
     };
 }
@@ -86,8 +80,8 @@ test.describe("SQLite E2E snapshot isolation", () => {
 
     test("ends an active heartbeat check and reloads runtime state before responding", async ({ page }) => {
         const barrier = await startHeartbeatBarrier();
-        const pageErrors = [];
-        const consoleErrors = [];
+        const pageErrors: Array<string> = [];
+        const consoleErrors: Array<string> = [];
         page.on("pageerror", (error) => pageErrors.push(error.message));
         page.on("console", (message) => {
             if (message.type() === "error") {
@@ -105,7 +99,7 @@ test.describe("SQLite E2E snapshot isolation", () => {
             await page.locator("#name").fill("Snapshot timer maintenance");
             await page.locator("#strategy").selectOption("single");
             await selectAffectedMonitor(page, monitorName);
-            const localDateTime = (offsetMinutes) => {
+            const localDateTime = (offsetMinutes: number) => {
                 const value = new Date(Date.now() + offsetMinutes * 60_000);
                 return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
             };
