@@ -6,11 +6,12 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
+import { anyEvent } from "@/../test/backend-test/any-event";
 import { makeRealtime } from "@/../test/realtime";
 import { ListenerError } from "@/server/bun-websocket-server";
 import type { Connection } from "@/server/bun-websocket-server";
 import { layerLoggingWith } from "@/server/services/logging";
-import { NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
+import { NoArguments, RequestRefused } from "@/server/socket-session";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 const FAILED = "The server could not process the request. See the server log for details.";
@@ -296,7 +297,7 @@ describe("a message", () => {
         socket.userID = 1;
         for (const [index, failure] of failures.entries()) {
             const definition = { event: `ask${index}`, args: NoArguments, afterReply: () => failure };
-            onRequest(quiet, socket, definition, () => Effect.succeed({ msg: "done" }));
+            anyEvent.onRequest(quiet, socket, definition, () => Effect.succeed({ msg: "done" }));
             await receive({ type: "event", event: `ask${index}`, args: [], id: `${index}` });
         }
         expect(sent).toEqual(["0", "1"].map((id) => ({ type: "reply", id, args: [{ ok: true, msg: "done" }] })));
@@ -574,14 +575,14 @@ test("an event reaches the clients in the room, until they leave it or close", a
     two.socket.join(1);
     two.socket.join("tunnel");
     three.socket.join(2);
-    adapter.to(1).emit("list", [1], true);
-    expect(one.sent).toEqual([{ type: "event", event: "list", args: [[1], true] }]);
+    adapter.to(1).emit("avgPing", 1, 20);
+    expect(one.sent).toEqual([{ type: "event", event: "avgPing", args: [1, 20] }]);
     expect(received()).toEqual([1, 1, 0]);
 
     one.socket.leave(1);
-    adapter.to(1).emit("list");
-    adapter.to("tunnel").emit("list");
-    adapter.to(null).emit("list");
+    adapter.to(1).emit("refresh");
+    adapter.to("tunnel").emit("refresh");
+    adapter.to(null).emit("refresh");
     expect(received()).toEqual([0, 2, 0]);
 
     let disconnects = 0;
@@ -589,8 +590,8 @@ test("an event reaches the clients in the room, until they leave it or close", a
         disconnects += 1;
     });
     adapter.remove(two.ws);
-    adapter.to(1).emit("list");
-    adapter.to("tunnel").emit("list");
+    adapter.to(1).emit("refresh");
+    adapter.to("tunnel").emit("refresh");
     expect(received()).toEqual([0, 0, 0]);
     expect(disconnects).toBe(1);
     expect([...adapter.rooms.keys()]).toEqual([one.socket.id, three.socket.id, 2]);

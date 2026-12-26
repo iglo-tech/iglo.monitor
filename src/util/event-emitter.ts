@@ -1,14 +1,17 @@
-// @ts-nocheck
+type Handler<Data> = (data: Data) => void;
 
-/**
- * Minimal event emitter compatible with mitt.
- * @returns {object} Event emitter with on/off/emit.
- */
-function createEventEmitter() {
-    const listeners = new Map();
+/** A map whose value depends on its key. */
+interface Listeners<Events> {
+    get<Name extends keyof Events>(type: Name): Array<Handler<Events[Name]>> | undefined;
+    set<Name extends keyof Events>(type: Name, handlers: Array<Handler<Events[Name]>>): void;
+}
+
+/** A minimal event emitter, compatible with mitt. `Events` has the data of each event under its name. */
+function createEventEmitter<Events extends object>() {
+    const listeners: Listeners<Events> = new Map();
 
     return {
-        on(type, handler) {
+        on<Name extends keyof Events>(type: Name, handler: Handler<Events[Name]>) {
             const handlers = listeners.get(type);
             if (handlers) {
                 handlers.push(handler);
@@ -16,7 +19,7 @@ function createEventEmitter() {
                 listeners.set(type, [handler]);
             }
         },
-        off(type, handler) {
+        off<Name extends keyof Events>(type: Name, handler: Handler<Events[Name]>) {
             const handlers = listeners.get(type);
             if (!handlers) {
                 return;
@@ -26,7 +29,7 @@ function createEventEmitter() {
                 handlers.splice(index, 1);
             }
         },
-        emit(type, event) {
+        emit<Name extends keyof Events>(type: Name, event: Events[Name]) {
             const handlers = listeners.get(type);
             if (!handlers) {
                 return;

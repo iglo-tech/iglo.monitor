@@ -1,6 +1,9 @@
-// @ts-nocheck
+// Only a build for a dev container defines these.
+declare const DEVCONTAINER: string | undefined;
+declare const CODESPACE_NAME: string;
+declare const GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: string;
 
-let cachedDevBaseURL;
+let cachedDevBaseURL: string | undefined;
 
 /**
  * Are we currently running in a dev container?
