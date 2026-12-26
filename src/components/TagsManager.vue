@@ -314,7 +314,7 @@ export default {
          * @returns {Array<object>} Array of color options.
          */
         colorOptions() {
-            return colorOptions(this);
+            return colorOptions();
         },
         /**
          * Validates the current draft tag based on several conditions.

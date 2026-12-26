@@ -1,6 +1,23 @@
-// @ts-nocheck
+interface WorkerEvent extends Event {
+    waitUntil(work: Promise<void>): void;
+}
+
+interface PushMessage extends WorkerEvent {
+    data: { json(): { title: string; body: string } } | null;
+}
+
+/** The compiler knows only the global scope of a page. This is what a service worker has instead, as far as it is used. */
+declare const self: {
+    addEventListener(type: "activate" | "install", listener: (event: WorkerEvent) => void): void;
+    addEventListener(type: "push", listener: (event: PushMessage) => void): void;
+    skipWaiting(): Promise<void>;
+    readonly clients: { claim(): Promise<void> };
+    readonly registration: ServiceWorkerRegistration;
+    readonly Notification?: typeof Notification;
+};
+
 self.addEventListener("install", function (event) {
-    self.skipWaiting();
+    void self.skipWaiting();
 });
 
 // Clear old caches from vite-plugin-pwa
@@ -26,7 +43,7 @@ self.addEventListener("push", function (event) {
     if (event.data) {
         let message = event.data.json();
         try {
-            self.registration.showNotification(message.title, {
+            void self.registration.showNotification(message.title, {
                 body: message.body,
             });
         } catch (error) {

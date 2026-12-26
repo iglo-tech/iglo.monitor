@@ -172,7 +172,6 @@ interface ProxyForm extends Pick<Proxy, "active" | "auth" | "default" | "passwor
 }
 
 interface DialogState {
-    model: null;
     modalShowing: boolean;
     processing: boolean;
     opening: number;
@@ -188,7 +187,6 @@ export default {
     emits: ["added"],
     data(): DialogState {
         return {
-            model: null,
             modalShowing: false,
             processing: false,
             /** Changes when the dialog opens or closes, so that a late reply leaves alone what the user did after it. */
