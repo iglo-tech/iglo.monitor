@@ -118,6 +118,66 @@ exports[`the request with a body of spaces 1`] = `
 }
 `;
 
+exports[`the request with a JSON body that is false 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with a JSON body that is zero 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with a JSON body that is a string 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "text",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
 exports[`the request with a body for GET 1`] = `
 {
   "result": {
@@ -257,6 +317,208 @@ exports[`the request with a login that is not selected 1`] = `
 }
 `;
 
+exports[`a POST that is redirected with 301 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/moved/301",
+    },
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`a POST that is redirected with 302 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/moved/302",
+    },
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`a POST that is redirected with 303 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/moved/303",
+    },
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`a POST that is redirected with 307 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/moved/307",
+    },
+    {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`a POST that is redirected with 308 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/moved/308",
+    },
+    {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`a redirect to another origin after a basic login and a cookie 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "authorization": "Basic dXNlcjpwYXNz",
+        "cookie": "a=1",
+        "x-own": "yes",
+      },
+      "method": "GET",
+      "path": "/away/302",
+    },
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`a redirect to another origin after a bearer token and a cookie 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "authorization": "Bearer abc.def",
+        "cookie": "a=1",
+        "x-own": "yes",
+      },
+      "method": "GET",
+      "path": "/away/302",
+    },
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
 exports[`a status that is not accepted 1`] = `
 {
   "hasPing": false,
@@ -313,6 +575,14 @@ exports[`a keyword that is inverted and missing 1`] = `
 }
 `;
 
+exports[`a server error 1`] = `
+{
+  "hasPing": false,
+  "msg": "Request failed with status code 503",
+  "status": 0,
+}
+`;
+
 exports[`upside down and up 1`] = `
 {
   "hasPing": true,
@@ -350,13 +620,6 @@ exports[`a server that never sends an answer is down at the time limit 1`] = `
 }
 `;
 
-exports[`the answer of a failed check is stored up to the length of the monitor 1`] = `
-{
-  "msg": "Request failed with status code 503",
-  "status": 0,
-}
-`;
-
 exports[`OAuth client credentials the token request with the secret in a header 1`] = `
 [
   [
@@ -388,6 +651,20 @@ exports[`OAuth client credentials a target that refuses a token gets a new one, 
 {
   "msg": "Request failed with status code 401",
   "status": 0,
+}
+`;
+
+exports[`through a proxy the token request takes the proxy too 1`] = `
+{
+  "asked": 1,
+  "requests": [
+    "POST http://token.test/token true",
+    "GET http://target.test/page true",
+  ],
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
 }
 `;
 

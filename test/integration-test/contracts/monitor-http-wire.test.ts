@@ -37,7 +37,7 @@ let lifetime: number | undefined;
 /** `/guarded` refuses every token up to this number. */
 let refusedTokens = 0;
 
-const shownHeaders = ["accept", "authorization", "content-type", "x-own"];
+const shownHeaders = ["accept", "authorization", "content-type", "cookie", "x-own"];
 
 const answer = async (request: Request) => {
     const { pathname, search } = new URL(request.url);
@@ -64,6 +64,12 @@ const answer = async (request: Request) => {
     if (pathname === "/endless") {
         return new Response(new ReadableStream({ start: (stream) => stream.enqueue("a") }));
     }
+    const moved = /^\/(moved|away)\/(\d{3})$/.exec(pathname);
+    if (moved) {
+        const [, how, status] = moved;
+        const location = how === "moved" ? "/page" : `http://127.0.0.1:${elsewhere.port}/page`;
+        return new Response(null, { status: Number(status), headers: { location } });
+    }
     if (pathname === "/created") {
         return new Response("made", { status: 201 });
     }
@@ -75,6 +81,8 @@ const answer = async (request: Request) => {
 
 const plain = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: answer });
 const secure = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: stubCertificate, fetch: answer });
+/** Another origin: the same host on another port. */
+const elsewhere = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: answer });
 const url = (path: string) => `http://127.0.0.1:${plain.port}${path}`;
 const secureUrl = (path: string) => `https://127.0.0.1:${secure.port}${path}`;
 
@@ -89,6 +97,7 @@ afterAll(async () => {
     await server?.dispose();
     await plain.stop(true);
     await secure.stop(true);
+    await elsewhere.stop(true);
 });
 
 const monitor = (values: Fields) => ({ type: "http", url: url("/page"), timeout: PATIENT, ...values });
@@ -101,6 +110,9 @@ test.each<[string, Fields]>([
     ["a form body", { method: "POST", body: "a=1&b=two+words", httpBodyEncoding: "form" }],
     ["an XML body", { method: "PUT", body: "<a>1</a>", httpBodyEncoding: "xml" }],
     ["a body of spaces", { method: "POST", body: "  ", httpBodyEncoding: "form" }],
+    ["a JSON body that is false", { method: "POST", body: "false", httpBodyEncoding: "json" }],
+    ["a JSON body that is zero", { method: "POST", body: "0", httpBodyEncoding: "json" }],
+    ["a JSON body that is a string", { method: "POST", body: '"text"', httpBodyEncoding: "json" }],
     ["a body for GET", { method: "GET", body: '{"a": 1}', httpBodyEncoding: "json" }],
     ["a HEAD request", { method: "HEAD" }],
     [
@@ -121,14 +133,41 @@ test.each<[string, Fields]>([
     expect({ result, sent }).toMatchSnapshot();
 });
 
+test.each([301, 302, 303, 307, 308])("a POST that is redirected with %d", async (status) => {
+    sent.length = 0;
+    const result = await check({
+        url: url(`/moved/${status}`),
+        method: "POST",
+        body: '{"a": 1}',
+        httpBodyEncoding: "json",
+        maxredirects: 1,
+    });
+    expect({ result, sent }).toMatchSnapshot();
+});
+
+test.each<[string, Fields]>([
+    ["a basic login and a cookie", { authMethod: "basic", basic_auth_user: "user", basic_auth_pass: "pass" }],
+    ["a bearer token and a cookie", { authMethod: "bearer", bearer_token: "abc.def" }],
+])("a redirect to another origin after %s", async (_name, values) => {
+    sent.length = 0;
+    const result = await check({
+        url: url("/away/302"),
+        headers: '{"Cookie": "a=1", "X-Own": "yes"}',
+        maxredirects: 1,
+        ...values,
+    });
+    expect({ result, sent }).toMatchSnapshot();
+});
+
 test("a cache buster is added to the address, with another value each time", async () => {
     sent.length = 0;
     const values = { url: url("/page?a=1"), cacheBust: true };
     await check(values);
     await check(values);
-    const [first, second] = sent.map(({ path }) => path);
-    expect(first).toMatch(/^\/page\?a=1&iglo_monitor_cachebuster=[\da-z]+$/);
-    expect(second).not.toBe(first);
+    const paths = sent.map(({ path }) => path);
+    const busted = expect.stringMatching(/^\/page\?a=1&iglo_monitor_cachebuster=[\da-z]+$/);
+    expect(paths).toEqual([busted, busted]);
+    expect(paths[1]).not.toBe(paths[0]);
 });
 
 test.each<[string, Fields]>([
@@ -139,6 +178,7 @@ test.each<[string, Fields]>([
     ["a certificate that nobody trusts and is accepted", { url: secureUrl("/page"), ignoreTls: true }],
     ["a keyword that is inverted and found", { type: "keyword", keyword: "ready", invertKeyword: true }],
     ["a keyword that is inverted and missing", { type: "keyword", keyword: "absent", invertKeyword: true }],
+    ["a server error", { url: url("/long-error") }],
     ["upside down and up", { upsideDown: true }],
     ["upside down and down", { upsideDown: true, url: url("/created"), accepted_statuscodes: ["200"] }],
 ])("%s", async (_name, values) => {
@@ -172,17 +212,11 @@ async function add(values: Fields) {
 const beats = (id: number) =>
     server.query("SELECT status, msg, response FROM heartbeat WHERE monitor_id = ? ORDER BY id", id);
 
-test("the answer of a failed check is stored up to the length of the monitor", async () => {
-    const id = await add({ url: url("/long-error"), saveErrorResponse: true, responseMaxLength: 10 });
-    await until(() => beats(id).length > 0, "the check");
-    await client.request("deleteMonitor", id, false);
-    expect(await check({ url: url("/long-error") })).toMatchSnapshot();
-});
-
 test("a pause while the body of the answer arrives ends the check without a result", async () => {
     sent.length = 0;
     const id = await add({ url: url("/endless"), timeout: 60, interval: 3600 });
     await until(() => sent.length > 0, "the request");
+    expect(await eventually(() => plain.pendingRequests === 1)).toBe(true);
     expect(record(await within(5, () => client.request("pauseMonitor", id))).ok).toBe(true);
     expect(await eventually(() => plain.pendingRequests === 0)).toBe(true);
     expect(beats(id)).toEqual([]);
@@ -232,16 +266,23 @@ describe("OAuth client credentials", () => {
     ])("a token that %s is used for the next check", async (_name, expiresIn) => {
         lifetime = expiresIn;
         refusedTokens = 0;
-        expect(await tokensSent({}, 2)).toMatchObject({
-            authorizations: expect.arrayContaining(["Bearer token-1", "Bearer token-1"]),
-        });
+        const { statuses, authorizations } = await tokensSent({}, 2);
+        expect(statuses).toEqual([
+            [UP, "200 - OK"],
+            [UP, "200 - OK"],
+        ]);
+        expect(authorizations.slice(0, 2)).toEqual(["Bearer token-1", "Bearer token-1"]);
         expect(tokenRequests).toHaveLength(1);
     });
 
     test("a token that has ended is asked for again", async () => {
         lifetime = 0;
         refusedTokens = 0;
-        const { authorizations } = await tokensSent({}, 2);
+        const { statuses, authorizations } = await tokensSent({}, 2);
+        expect(statuses).toEqual([
+            [UP, "200 - OK"],
+            [UP, "200 - OK"],
+        ]);
         expect(authorizations.slice(0, 2)).toEqual(["Bearer token-1", "Bearer token-2"]);
     });
 
@@ -283,6 +324,20 @@ describe("through a proxy", () => {
     });
 
     afterAll(() => proxy?.stop());
+
+    test("the token request takes the proxy too", async () => {
+        proxy.requests.length = 0;
+        proxy.answers = [];
+        tokenRequests.length = 0;
+        lifetime = 3600;
+        // The proxy of the test passes no headers on, so the target cannot be one that asks for the token.
+        const result = await check({
+            ...oauth({ url: "http://target.test/page", oauth_token_url: "http://token.test/token" }),
+            proxyId,
+        });
+        const requests = proxy.requests.map((request) => request.replaceAll(String(plain.port), "<plain>"));
+        expect({ result, requests, asked: tokenRequests.length }).toMatchSnapshot();
+    });
 
     // A host of its own for each: a tunnel stays open for the next request.
     test.each<[string, Array<"open" | "refuse">, Fields]>([
