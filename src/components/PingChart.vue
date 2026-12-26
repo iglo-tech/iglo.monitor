@@ -239,7 +239,6 @@ export default {
             }
 
             if (newPeriod == "0") {
-                this.heartbeatList = null;
                 this.appStore.storage()["chart-period"] = newPeriod;
             } else {
                 this.loading = true;
