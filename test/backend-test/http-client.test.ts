@@ -1,8 +1,9 @@
 // @ts-nocheck
 
 import { describe, test, expect, beforeAll, afterAll, spyOn } from "bun:test";
+import * as Effect from "effect/Effect";
 import { checkedMonitorOf } from "@/../test/monitors";
-import { assertFetchHttpTransportSupported, makeHttpMonitorRequest } from "@/server/monitor-http";
+import { sendRequest, transportFor } from "@/server/monitor-types/http-request";
 import { unpackResponse } from "@/server/stored-response";
 import fs from "node:fs";
 import http from "node:http";
@@ -13,6 +14,15 @@ import httpClient, { parseProxy } from "@/server/http-client";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 const store = new SQLiteStore();
+
+/** Runs a part of the request layer. It rejects with the error as it was thrown. */
+const run = (effect) => Effect.runPromise(effect.pipe(Effect.mapError((failure) => failure.cause)));
+
+const assertFetchHttpTransportSupported = async (monitor, options, proxyStore) =>
+    Object.assign(options, await run(transportFor(monitor, monitor, proxyStore)));
+
+const makeHttpMonitorRequest = (monitor, options) =>
+    run(sendRequest(monitor, monitor, options, Date.now() + (options.timeout ?? 10_000)));
 
 let ipv6ProxyServer;
 try {

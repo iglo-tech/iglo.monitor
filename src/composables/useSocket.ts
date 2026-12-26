@@ -62,7 +62,7 @@ function registerSocketHandlers(store: SocketStore) {
     });
 
     socket.on("setup", () => {
-        router.push("/setup");
+        void router.push("/setup");
     });
 
     socket.on("autoLogin", () => {
@@ -75,7 +75,7 @@ function registerSocketHandlers(store: SocketStore) {
     });
 
     socket.on("loginRequired", () => {
-        const token = store.storage().token;
+        const token = store.storage().getItem("token");
         if (token && token !== "autoLogin") {
             store.loginByToken(token);
         } else {
@@ -188,11 +188,12 @@ function registerSocketHandlers(store: SocketStore) {
     });
 
     socket.on("certInfo", (monitorID, data) => {
+        // oxlint-disable-next-line typescript/no-unsafe-assignment -- Assumes the stored JSON was written by the app; nothing checks it.
         store.tlsInfoList[monitorID] = JSON.parse(data);
     });
 
     socket.on("domainInfo", (monitorID, daysRemaining, expiresOn) => {
-        store.domainInfoList[monitorID] = { daysRemaining: daysRemaining, expiresOn: expiresOn };
+        store.domainInfoList[monitorID] = { daysRemaining, expiresOn };
     });
 
     socket.on("connect_error", (err) => {
@@ -204,6 +205,7 @@ function registerSocketHandlers(store: SocketStore) {
     });
 
     socket.on("disconnect", () => {
+        // oxlint-disable-next-line no-console -- Tells in a bug report when the connection was lost.
         console.log("disconnect");
         store.connectionErrorMsg = `${t("Lost connection to the socket server.")} ${t("Reconnecting...")}`;
         store.socket.connected = false;
@@ -212,6 +214,7 @@ function registerSocketHandlers(store: SocketStore) {
     });
 
     socket.on("connect", () => {
+        // oxlint-disable-next-line no-console -- Tells in a bug report when the connection was made.
         console.log("Connected to the socket server");
         store.socket.connectCount++;
         store.socket.connected = true;

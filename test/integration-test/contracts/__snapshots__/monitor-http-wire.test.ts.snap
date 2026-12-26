@@ -1,0 +1,731 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`the request with nothing set 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with a JSON body 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "{"a":[1,2]}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with a JSON body without an encoding 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with a form body 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "a=1&b=two+words",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      "method": "POST",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with an XML body 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "<a>1</a>",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "text/xml; charset=utf-8",
+      },
+      "method": "PUT",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with a body of spaces 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+      },
+      "method": "POST",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with a JSON body that is false 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with a JSON body that is zero 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with a JSON body that is a string 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "text",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with a body for GET 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with a HEAD request 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+      },
+      "method": "HEAD",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with own headers that replace ours 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "{}",
+      "headers": {
+        "accept": "text/plain",
+        "content-type": "text/plain",
+        "x-own": "yes",
+      },
+      "method": "POST",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with a basic login 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "authorization": "Basic dXNlcjpwOnNz",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with a basic login without a password 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "authorization": "Basic dXNlcjo=",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with a bearer token 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "authorization": "Bearer abc.def",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`the request with a login that is not selected 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`a POST that is redirected with 301 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/moved/301",
+    },
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`a POST that is redirected with 302 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/moved/302",
+    },
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`a POST that is redirected with 303 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/moved/303",
+    },
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`a POST that is redirected with 307 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/moved/307",
+    },
+    {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`a POST that is redirected with 308 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/moved/308",
+    },
+    {
+      "body": "{"a":1}",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "content-type": "application/json",
+      },
+      "method": "POST",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`a redirect to another origin after a basic login and a cookie 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "authorization": "Basic dXNlcjpwYXNz",
+        "cookie": "a=1",
+        "x-own": "yes",
+      },
+      "method": "GET",
+      "path": "/away/302",
+    },
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`a redirect to another origin after a bearer token and a cookie 1`] = `
+{
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+  "sent": [
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+        "authorization": "Bearer abc.def",
+        "cookie": "a=1",
+        "x-own": "yes",
+      },
+      "method": "GET",
+      "path": "/away/302",
+    },
+    {
+      "body": "",
+      "headers": {
+        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9",
+      },
+      "method": "GET",
+      "path": "/page",
+    },
+  ],
+}
+`;
+
+exports[`a status that is not accepted 1`] = `
+{
+  "hasPing": false,
+  "msg": "Request failed with status code 201",
+  "status": 0,
+}
+`;
+
+exports[`a status that is accepted 1`] = `
+{
+  "hasPing": true,
+  "msg": "201 - Created",
+  "status": 1,
+}
+`;
+
+exports[`a port that is closed 1`] = `
+{
+  "hasPing": false,
+  "msg": "ECONNREFUSED: Unable to connect. Is the computer able to access the url?",
+  "status": 0,
+}
+`;
+
+exports[`a certificate that nobody trusts 1`] = `
+{
+  "hasPing": false,
+  "msg": "self signed certificate",
+  "status": 0,
+}
+`;
+
+exports[`a certificate that nobody trusts and is accepted 1`] = `
+{
+  "hasPing": true,
+  "msg": "200 - OK",
+  "status": 1,
+}
+`;
+
+exports[`a keyword that is inverted and found 1`] = `
+{
+  "hasPing": true,
+  "msg": "200 - OK, but keyword is present in [ready]",
+  "status": 0,
+}
+`;
+
+exports[`a keyword that is inverted and missing 1`] = `
+{
+  "hasPing": true,
+  "msg": "200 - OK, keyword not found",
+  "status": 1,
+}
+`;
+
+exports[`a server error 1`] = `
+{
+  "hasPing": false,
+  "msg": "Request failed with status code 503",
+  "status": 0,
+}
+`;
+
+exports[`upside down and up 1`] = `
+{
+  "hasPing": true,
+  "msg": "Flip UP to DOWN",
+  "status": 0,
+}
+`;
+
+exports[`upside down and down 1`] = `
+{
+  "hasPing": false,
+  "msg": "Request failed with status code 201",
+  "status": 1,
+}
+`;
+
+exports[`stored headers that are not JSON 1`] = `
+{
+  "msg": "JSON Parse error: Expected '}'",
+  "status": 0,
+}
+`;
+
+exports[`stored an address that is none 1`] = `
+{
+  "msg": "Request URL must use HTTP or HTTPS",
+  "status": 0,
+}
+`;
+
+exports[`a server that never sends an answer is down at the time limit 1`] = `
+{
+  "msg": "timeout of <time>ms exceeded",
+  "status": 0,
+}
+`;
+
+exports[`OAuth client credentials the token request with the secret in a header 1`] = `
+[
+  [
+    "Basic Y2xpZW50OnNlY3JldA==",
+    "grant_type=client_credentials",
+  ],
+]
+`;
+
+exports[`OAuth client credentials the token request with the secret in the form 1`] = `
+[
+  [
+    null,
+    "grant_type=client_credentials&client_id=client&client_secret=secret",
+  ],
+]
+`;
+
+exports[`OAuth client credentials the token request with scopes and an audience 1`] = `
+[
+  [
+    "Basic Y2xpZW50OnNlY3JldA==",
+    "grant_type=client_credentials&scope=a+b&audience=shop",
+  ],
+]
+`;
+
+exports[`OAuth client credentials a target that refuses a token gets a new one, once 1`] = `
+{
+  "msg": "Request failed with status code 401",
+  "status": 0,
+}
+`;
+
+exports[`through a proxy the token request takes the proxy too 1`] = `
+{
+  "asked": 1,
+  "requests": [
+    "POST http://token.test/token true",
+    "GET http://target.test/page true",
+  ],
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+}
+`;
+
+exports[`through a proxy a plain request 1`] = `
+{
+  "requests": [
+    "GET http://target.test/page true",
+  ],
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+}
+`;
+
+exports[`through a proxy a tunnel 1`] = `
+{
+  "requests": [
+    "CONNECT tunnel.test:443 true",
+  ],
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+}
+`;
+
+exports[`through a proxy a refused tunnel 1`] = `
+{
+  "requests": [
+    "CONNECT refused.test:443 true",
+  ],
+  "result": {
+    "msg": "The proxy refused the connection (HTTP 407)",
+    "status": 0,
+  },
+}
+`;
+
+exports[`through a proxy a certificate that is read through a second tunnel 1`] = `
+{
+  "requests": [
+    "CONNECT certificate.test:443 true",
+    "CONNECT certificate.test:443 true",
+  ],
+  "result": {
+    "msg": "200 - OK",
+    "status": 1,
+  },
+}
+`;
+
+exports[`through a proxy a certificate whose tunnel is refused 1`] = `
+{
+  "requests": [
+    "CONNECT no-certificate.test:443 true",
+    "CONNECT no-certificate.test:443 true",
+  ],
+  "result": {
+    "msg": "200 - OK, but its certificate cannot be read through the proxy",
+    "status": 1,
+  },
+}
+`;

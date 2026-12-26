@@ -1,0 +1,573 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`a server without a token asks without one, and says how to get more credits 1`] = `
+{
+  "msg": "Failed to create measurement: You have run out of credits. Get higher limits by creating an account. Sign up at https://dash.globalping.io?view=add-credits.",
+  "status": 0,
+}
+`;
+
+exports[`ping: what is asked for, and the results: up 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "packets": 2,
+        "protocol": "ICMP",
+      },
+      "target": "monitor.test",
+      "type": "ping",
+    },
+  ],
+  "msg": "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : OK",
+  "ping": 5.4,
+  "status": 1,
+}
+`;
+
+exports[`ping: what is asked for, and the results: TCP over IPv6 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "ipVersion": 6,
+        "packets": 1,
+        "port": 443,
+        "protocol": "TCP",
+      },
+      "target": "monitor.test",
+      "type": "ping",
+    },
+  ],
+  "msg": "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : OK",
+  "ping": 5.4,
+  "status": 1,
+}
+`;
+
+exports[`ping: what is asked for, and the results: IPv4 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "ipVersion": 4,
+        "packets": 1,
+        "protocol": "ICMP",
+      },
+      "target": "monitor.test",
+      "type": "ping",
+    },
+  ],
+  "msg": "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : OK",
+  "ping": 5.4,
+  "status": 1,
+}
+`;
+
+exports[`ping: what is asked for, and the results: failed 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "packets": 1,
+        "protocol": "ICMP",
+      },
+      "target": "monitor.test",
+      "type": "ping",
+    },
+  ],
+  "msg": "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : Failed: unknown host",
+  "ping": null,
+  "status": 0,
+}
+`;
+
+exports[`ping: what is asked for, and the results: no answer 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "packets": 1,
+        "protocol": "ICMP",
+      },
+      "target": "monitor.test",
+      "type": "ping",
+    },
+  ],
+  "msg": "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : Failed: 100% packet loss",
+  "ping": null,
+  "status": 0,
+}
+`;
+
+exports[`the API: an error with details, a second try, a measurement in progress and one that is gone: details 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "packets": 1,
+        "protocol": "ICMP",
+      },
+      "target": "monitor.test",
+      "type": "ping",
+    },
+  ],
+  "msg": 
+"Failed to create measurement: validation_error Invalid.
+target: is private
+limit: low"
+,
+  "ping": null,
+  "status": 0,
+}
+`;
+
+exports[`the API: an error with details, a second try, a measurement in progress and one that is gone: broken twice 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "packets": 1,
+        "protocol": "ICMP",
+      },
+      "target": "monitor.test",
+      "type": "ping",
+    },
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "packets": 1,
+        "protocol": "ICMP",
+      },
+      "target": "monitor.test",
+      "type": "ping",
+    },
+  ],
+  "msg": "Failed to create measurement: api_error Broken.",
+  "ping": null,
+  "status": 0,
+}
+`;
+
+exports[`the API: an error with details, a second try, a measurement in progress and one that is gone: gone 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "packets": 1,
+        "protocol": "ICMP",
+      },
+      "target": "monitor.test",
+      "type": "ping",
+    },
+  ],
+  "msg": "Failed to fetch measurement (contract): not_found Gone.",
+  "ping": null,
+  "status": 0,
+}
+`;
+
+exports[`http: what is asked for: headers and IPv4 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "ipVersion": 4,
+        "protocol": "HTTPS",
+        "request": {
+          "headers": {
+            "X-Test": "1",
+          },
+          "host": "monitor.test",
+          "method": "GET",
+          "path": "/health",
+          "query": "a=1",
+        },
+      },
+      "target": "monitor.test",
+      "type": "http",
+    },
+  ],
+  "msg": "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : OK",
+  "ping": 42,
+  "status": 1,
+}
+`;
+
+exports[`http: what is asked for: HTTP2, a port, IPv6 and a resolver 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "ipVersion": 6,
+        "port": 8080,
+        "protocol": "HTTP2",
+        "request": {
+          "headers": {},
+          "host": "monitor.test",
+          "method": "HEAD",
+          "path": "/",
+        },
+        "resolver": "192.0.2.53",
+      },
+      "target": "monitor.test",
+      "type": "http",
+    },
+  ],
+  "msg": "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : OK",
+  "ping": 42,
+  "status": 1,
+}
+`;
+
+exports[`http: the credentials: a refused client 1`] = `
+{
+  "asked": [],
+  "msg": "The oauth config is invalid. invalid_client",
+  "ping": null,
+  "status": 0,
+}
+`;
+
+exports[`http: the status code, the certificate and a failure: not accepted 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "protocol": "HTTPS",
+        "request": {
+          "headers": {},
+          "host": "monitor.test",
+          "method": "GET",
+          "path": "/health",
+          "query": "a=1",
+        },
+      },
+      "target": "monitor.test",
+      "type": "http",
+    },
+  ],
+  "msg": "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : Status code 503 not accepted. Output: busy",
+  "ping": 42,
+  "status": 0,
+}
+`;
+
+exports[`http: the status code, the certificate and a failure: the certificate 1`] = `
+{
+  "certType": "",
+  "daysRemaining": "N",
+  "fingerprint": "AA:BB",
+  "fingerprint256": "AA:BB",
+  "issuer": {
+    "CN": "Contract CA",
+  },
+  "subject": {
+    "CN": "monitor.test",
+  },
+  "validTo": "2050-01-01T00:00:00.000Z",
+}
+`;
+
+exports[`http: the status code, the certificate and a failure: a certificate that is not trusted 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "protocol": "HTTPS",
+        "request": {
+          "headers": {},
+          "host": "monitor.test",
+          "method": "GET",
+          "path": "/health",
+          "query": "a=1",
+        },
+      },
+      "target": "monitor.test",
+      "type": "http",
+    },
+  ],
+  "msg": "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : TLS certificate is not authorized: self signed",
+  "ping": 42,
+  "status": 0,
+}
+`;
+
+exports[`http: the status code, the certificate and a failure: failed 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "protocol": "HTTPS",
+        "request": {
+          "headers": {},
+          "host": "monitor.test",
+          "method": "GET",
+          "path": "/health",
+          "query": "a=1",
+        },
+      },
+      "target": "monitor.test",
+      "type": "http",
+    },
+  ],
+  "msg": "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : Failed: connect ECONNREFUSED",
+  "ping": null,
+  "status": 0,
+}
+`;
+
+exports[`http: a keyword and a JSON query: keyword 1`] = `"Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : 200 - OK, keyword is found"`;
+
+exports[`http: a keyword and a JSON query: no keyword 1`] = `"Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : 200 - OK, but keyword is not in [state   is ready, and more and more and more an...]"`;
+
+exports[`http: a keyword and a JSON query: unwanted keyword 1`] = `"Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : 200 - OK, but keyword is present in [state   is ready, and more and more and more an...]"`;
+
+exports[`http: a keyword and a JSON query: no unwanted keyword 1`] = `"Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : 200 - OK, keyword not found"`;
+
+exports[`http: a keyword and a JSON query: JSON query 1`] = `
+[
+  "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : JSON query passes (comparing ready == ready)",
+  "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : JSON query does not pass (comparing ready == asleep)",
+]
+`;
+
+exports[`dns: what is asked for, and the results: records 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "ipVersion": 4,
+        "port": 53,
+        "protocol": "UDP",
+        "query": {
+          "type": "A",
+        },
+        "resolver": "192.0.2.53",
+      },
+      "target": "monitor.test",
+      "type": "dns",
+    },
+  ],
+  "msg": "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : 192.0.2.1 | 192.0.2.2",
+  "ping": 7,
+  "status": 1,
+}
+`;
+
+exports[`dns: what is asked for, and the results: a record that matches 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "ipVersion": 6,
+        "port": 53,
+        "protocol": "UDP",
+        "query": {
+          "type": "A",
+        },
+      },
+      "target": "monitor.test",
+      "type": "dns",
+    },
+  ],
+  "msg": "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : 192.0.2.1 | 192.0.2.2",
+  "ping": 7,
+  "status": 1,
+}
+`;
+
+exports[`dns: what is asked for, and the results: no record that matches 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "port": 53,
+        "protocol": "UDP",
+        "query": {
+          "type": "A",
+        },
+      },
+      "target": "monitor.test",
+      "type": "dns",
+    },
+  ],
+  "msg": "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : No record matched. 192.0.2.1 | 192.0.2.2",
+  "ping": 7,
+  "status": 0,
+}
+`;
+
+exports[`dns: what is asked for, and the results: no records 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "port": 53,
+        "protocol": "UDP",
+        "query": {
+          "type": "A",
+        },
+      },
+      "target": "monitor.test",
+      "type": "dns",
+    },
+  ],
+  "msg": "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : No records found. NXDOMAIN",
+  "ping": 7,
+  "status": 1,
+}
+`;
+
+exports[`dns: what is asked for, and the results: failed 1`] = `
+{
+  "asked": [
+    {
+      "inProgressUpdates": false,
+      "limit": 1,
+      "locations": [
+        {
+          "magic": "world",
+        },
+      ],
+      "measurementOptions": {
+        "port": 53,
+        "protocol": "UDP",
+        "query": {
+          "type": "A",
+        },
+      },
+      "target": "monitor.test",
+      "type": "dns",
+    },
+  ],
+  "msg": "Ashburn (VA), US, NA, Amazon.com (AS14618), (aws-us-east-1) : Failed: timed out",
+  "ping": null,
+  "status": 0,
+}
+`;

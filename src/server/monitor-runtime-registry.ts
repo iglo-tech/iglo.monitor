@@ -161,12 +161,10 @@ const optionalMonitorDefinitions = {
         load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/manual")).manualCheck) }),
     },
     globalping: {
-        load: async (server) =>
-            new (await import("@/server/monitor-types/globalping")).GlobalpingMonitorType(
-                server.store,
-                server.settings,
-                server.getUserAgent()
-            ),
+        load: async (server) => {
+            const { makeGlobalpingCheck } = await import("@/server/monitor-types/globalping");
+            return { run: prepareCheck(await server.runtime.runPromise(makeGlobalpingCheck(server))) };
+        },
     },
     redis: {
         load: async () => ({ run: prepareCheck((await import("@/server/monitor-types/redis")).redisCheck) }),

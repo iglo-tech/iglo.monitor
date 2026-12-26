@@ -2,9 +2,9 @@ import { ref, computed, watch } from "vue";
 import type { Router } from "vue-router";
 
 const system = ref(window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-const userTheme = ref<string>(localStorage.theme || "auto");
-const userHeartbeatBar = ref<string>(localStorage.heartbeatBarTheme || "normal");
-const styleElapsedTime = ref<string>(localStorage.styleElapsedTime || "no-line");
+const userTheme = ref(localStorage.getItem("theme") || "auto");
+const userHeartbeatBar = ref(localStorage.getItem("heartbeatBarTheme") || "normal");
+const styleElapsedTime = ref(localStorage.getItem("styleElapsedTime") || "no-line");
 const path = ref("");
 
 let initialized = false;

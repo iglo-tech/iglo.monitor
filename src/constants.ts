@@ -12,7 +12,7 @@ export const SQL_DATE_FORMAT = "YYYY-MM-DD";
 export const SQL_DATETIME_FORMAT = "YYYY-MM-DD HH:mm:ss";
 export const SQL_DATETIME_FORMAT_WITHOUT_SECOND = "YYYY-MM-DD HH:mm";
 
-export const MAX_INTERVAL_SECOND = 2073600; // 24 days
+export const MAX_INTERVAL_SECOND = 2_073_600; // 24 days
 export const MIN_INTERVAL_SECOND = 1; // 1 second
 export const MIN_PROVIDER_TIMEOUT_SECOND = 0.1;
 export const MAX_MONITOR_RETRIES = 100;
@@ -20,7 +20,7 @@ export const MAX_MONITOR_REDIRECTS = 100;
 
 // Packet Size limits
 export const PING_PACKET_SIZE_MIN = 1;
-export const PING_PACKET_SIZE_MAX = 65500;
+export const PING_PACKET_SIZE_MAX = 65_500;
 export const PING_PACKET_SIZE_DEFAULT = 56;
 
 // Global timeout (aka deadline) limits in seconds

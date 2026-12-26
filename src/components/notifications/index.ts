@@ -1,4 +1,5 @@
-import { type Component, defineAsyncComponent } from "vue";
+import { defineAsyncComponent } from "vue";
+import type { Component } from "vue";
 
 import {
     createGenericNotificationForm,
@@ -16,7 +17,7 @@ const notificationModules = import.meta.glob<{ default: Component }>([
  * Provider type string -> Vue filename (without extension).
  * Keys must match server notification provider types.
  */
-const notificationComponentFiles: Record<string, string> = {
+const notificationComponentFiles = {
     alerta: "Alerta",
     AliyunSMS: "AliyunSms",
     apprise: "Apprise",

@@ -74,16 +74,16 @@ export function timezoneList() {
     const result: Array<{ name: string; value: string; time: number }> = [];
     const timeZones = getSupportedTimeZones();
 
-    for (let timezone of timeZones) {
+    for (const timezone of timeZones) {
         try {
-            let display = dayjs().tz(timezone).format("Z");
+            const display = dayjs().tz(timezone).format("Z");
 
             result.push({
                 name: `(UTC${display}) ${timezone}`,
                 value: timezone,
                 time: getTimezoneOffsetHours(timezone),
             });
-        } catch (e) {
+        } catch {
             // Skipping not supported timezone by dayjs
         }
     }
@@ -143,11 +143,12 @@ export function loadToastSettings(): PluginOptions {
 
 /** Get timeout for success toasts */
 export function getToastSuccessTimeout() {
-    let successTimeout: number | false = 20000;
+    let successTimeout: number | false = 20_000;
 
-    if (localStorage.toastSuccessTimeout !== undefined) {
-        const parsedTimeout = parseInt(localStorage.toastSuccessTimeout);
-        if (parsedTimeout != null && !Number.isNaN(parsedTimeout)) {
+    const stored = localStorage.getItem("toastSuccessTimeout");
+    if (stored !== null) {
+        const parsedTimeout = Number.parseInt(stored);
+        if (!Number.isNaN(parsedTimeout)) {
             successTimeout = parsedTimeout;
         }
     }
@@ -163,9 +164,10 @@ export function getToastSuccessTimeout() {
 export function getToastErrorTimeout() {
     let errorTimeout: number | false = -1;
 
-    if (localStorage.toastErrorTimeout !== undefined) {
-        const parsedTimeout = parseInt(localStorage.toastErrorTimeout);
-        if (parsedTimeout != null && !Number.isNaN(parsedTimeout)) {
+    const stored = localStorage.getItem("toastErrorTimeout");
+    if (stored !== null) {
+        const parsedTimeout = Number.parseInt(stored);
+        if (!Number.isNaN(parsedTimeout)) {
             errorTimeout = parsedTimeout;
         }
     }
@@ -195,10 +197,10 @@ export function setDurationFormatLocale(locale: string) {
 
 /** Convert seconds into a human-readable duration string. */
 export function formatDuration(seconds: number): string {
-    const days = Math.floor(seconds / 86400);
-    const hours = Math.floor((seconds % 86400) / 3600);
-    const minutes = Math.floor(((seconds % 86400) % 3600) / 60);
-    const secs = ((seconds % 86400) % 3600) % 60;
+    const days = Math.floor(seconds / 86_400);
+    const hours = Math.floor((seconds % 86_400) / 3600);
+    const minutes = Math.floor(((seconds % 86_400) % 3600) / 60);
+    const secs = ((seconds % 86_400) % 3600) % 60;
 
     if (durationFormatter.duration !== undefined) {
         return durationFormatter.duration.format({

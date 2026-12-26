@@ -7,7 +7,7 @@ import { checkedText, CheckError, checkError } from "@/server/connection-error";
 import { evaluateJsonQuery } from "@/server/json-query";
 import { checkFailed } from "@/server/monitor-types/check";
 import type { MonitorCheck } from "@/server/monitor-types/check";
-import { attempt, failed, withConnection } from "@/server/monitor-types/connection";
+import { failed, withConnection } from "@/server/monitor-types/connection";
 import { pending } from "@/server/monitor-types/pending";
 import { logModule } from "@/server/services/logging";
 
@@ -133,13 +133,11 @@ export const snmpCheck: MonitorCheck<SnmpSettings> = {
         }
         const operator = String(settings.json_path_operator ?? undefined);
         // One OID per monitor, so the first value is the one that was asked for.
-        const { status, response } = yield* attempt(() =>
-            evaluateJsonQuery(
-                first.value,
-                settings.json_path ? String(settings.json_path) : "",
-                operator,
-                String(expectedValue)
-            )
+        const { status, response } = yield* evaluateJsonQuery(
+            first.value,
+            settings.json_path ? String(settings.json_path) : "",
+            operator,
+            String(expectedValue)
         );
         if (!status) {
             return yield* checkFailed(

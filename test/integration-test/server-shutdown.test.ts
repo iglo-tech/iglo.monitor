@@ -89,6 +89,7 @@ test("the server no longer listens when it closes the database", async () => {
     const port = await server.listening();
     // Holds the end up: the server waits for the write lock to clear the WAL.
     using other = new Database(databasePath);
+    other.run("PRAGMA busy_timeout = 5000");
     other.run("BEGIN IMMEDIATE");
 
     server.child.kill("SIGTERM");
