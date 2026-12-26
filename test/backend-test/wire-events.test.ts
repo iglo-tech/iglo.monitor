@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import type { openEvents, serverEvents, sessionEvents } from "@/../test/integration-test/contracts/events";
 import type { monitorJson } from "@/server/monitor-json";
+import type { Emitter } from "@/server/bun-websocket-server";
 import { NoArguments, onNotice, onOpenRequest, onRequest } from "@/server/socket-session";
 import type { RequestName, ServerEventName, ServerEvents } from "@/wire/events";
 import type { Matches } from "@/wire/matches";
@@ -92,4 +93,28 @@ test("an event that differs from the page cannot be registered", () => {
         onOpenRequest(runtime, socket, { event: "needSetup", count: 0 }, () => Effect.succeed("yes"));
     };
     expect(register).toBeFunction();
+});
+
+const sendEvents = (page: Emitter, sent: { at: Date; count: number; maybe: number | null }) => {
+    page.emit("refresh");
+    page.emit("uptime", 1, 24, sent.count);
+    page.emit("avgPing", 1, sent.maybe);
+    page.emit("domainInfo", 1, sent.count, sent.at);
+    page.emit("maintenanceList", {} as ServerEvents["maintenanceList"][0]);
+    // @ts-expect-error -- An event that the page does not know.
+    page.emit("reload");
+    // @ts-expect-error -- A period that the page does not know.
+    page.emit("uptime", 1, 48, sent.count);
+    // @ts-expect-error -- A value that the page does not expect.
+    page.emit("domainInfo", 1, "soon", sent.at);
+    // @ts-expect-error -- One argument less.
+    page.emit("avgPing", 1);
+    // @ts-expect-error -- One argument more.
+    page.emit("refresh", 1);
+    // @ts-expect-error -- A list without its fields.
+    page.emit("remoteBrowserList", [{ id: 1, url: "ws://browser.test" }]);
+};
+
+test("an event whose data differs from the page cannot be sent", () => {
+    expect(sendEvents).toBeFunction();
 });

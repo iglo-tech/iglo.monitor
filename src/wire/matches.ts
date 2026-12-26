@@ -40,6 +40,28 @@ type MatchesRecords<Page, Server> = [Page] extends [never]
           : false;
 
 /**
+ * Whether the page knows this argument of an event. One call sends only some of the values that an event can have, so for
+ * text, numbers and booleans it is enough that the page expects what is sent.
+ */
+type MatchesArgument<Page, Server> = unknown extends Server
+    ? true
+    : [SentPlain<Server>] extends [Plain<Page>]
+      ? Matches<Extract<Page, object>, Extract<Server, object>>
+      : false;
+
+/** Compares all arguments of an event that the server sends. */
+export type MatchesArguments<
+    Page extends ReadonlyArray<unknown>,
+    Server extends ReadonlyArray<unknown>,
+> = Page["length"] extends Server["length"]
+    ? AllOf<
+          {
+              [Index in keyof Page]: Index extends keyof Server ? MatchesArgument<Page[Index], Server[Index]> : false;
+          }[number]
+      >
+    : false;
+
+/**
  * Whether the page knows exactly the fields that the server sends, and expects no value that the server never sends.
  * The type of the page may be narrower. A field that can be any JSON on the server allows any type.
  */

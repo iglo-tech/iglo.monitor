@@ -1,6 +1,6 @@
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import type { BunRealtimeAdapter } from "@/server/bun-websocket-server";
+import type { BunRealtimeAdapter, Emitter, EventCheck } from "@/server/bun-websocket-server";
 import type { createVersionChecker } from "@/server/check-version";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { logSettings } from "@/server/logger";
@@ -14,6 +14,7 @@ import { logModule } from "@/server/services/logging";
 import { Maintenances } from "@/server/services/maintenances";
 import type { Settings } from "@/server/settings";
 import { legacyRequest } from "@/server/socket-session";
+import type { ServerEventName } from "@/wire/events";
 
 type Clients = Pick<BunRealtimeAdapter, "to">;
 /** Without an account there is nobody to send to. */
@@ -46,8 +47,15 @@ interface MonitorType {
 }
 
 /** Reads a list and sends it to all clients of the account. In development, `TIMELOGGER=1` logs how long that takes. */
-const sendList = <A, E, R>(io: Clients, userID: UserID, event: string, read: Effect.Effect<A, E, R>) => {
-    const send = Effect.flatMap(read, (list) => Effect.sync(() => void io.to(userID).emit(event, list)));
+const sendList = <Name extends ServerEventName, A, E, R>(
+    io: Clients,
+    userID: UserID,
+    event: EventCheck<Name, readonly [A]>,
+    read: Effect.Effect<A, E, R>
+) => {
+    const send = Effect.flatMap(read, (list) =>
+        Effect.sync(() => void io.to(userID).emit<Name, readonly [A]>(event, list))
+    );
     return logSettings.printTimings
         ? Effect.flatMap(Effect.timed(send), ([duration]) =>
               Effect.logDebug(`Sent ${event}: ${Math.round(Duration.toMillis(duration))}ms`).pipe(
@@ -108,16 +116,19 @@ export const sendMaintenanceList = (io: Clients, userID: UserID) =>
 /** Sends what the forms need to know about each type of monitor. */
 export const sendMonitorTypeList = (io: Clients, userID: UserID, monitorTypes: Readonly<Record<string, MonitorType>>) =>
     Effect.sync(() => {
-        const list = Object.entries(monitorTypes).map(([type, { supportsConditions, conditionVariables }]) => [
-            type,
-            {
-                supportsConditions,
-                conditionVariables: conditionVariables.map(({ id, operators }) => ({
-                    id,
-                    operators: operators.map((operator) => ({ id: operator.id, caption: operator.caption })),
-                })),
-            },
-        ]);
+        const list = Object.entries(monitorTypes).map(
+            ([type, { supportsConditions, conditionVariables }]) =>
+                [
+                    type,
+                    {
+                        supportsConditions,
+                        conditionVariables: conditionVariables.map(({ id, operators }) => ({
+                            id,
+                            operators: operators.map((operator) => ({ id: operator.id, caption: operator.caption })),
+                        })),
+                    },
+                ] as const
+        );
         io.to(userID).emit("monitorTypeList", Object.fromEntries(list));
     });
 
@@ -126,7 +137,7 @@ export const sendInfo = Effect.fnUntraced(function* (
     server: InfoServer,
     settings: Settings,
     versionChecker: ReturnType<typeof createVersionChecker>,
-    socket: { readonly userID: UserID; emit(event: string, info: ServerInfo): void }
+    socket: Emitter & { readonly userID: UserID }
 ) {
     const info: ServerInfo = {
         primaryBaseURL: yield* legacyRequest(() => settings.get("primaryBaseURL")),

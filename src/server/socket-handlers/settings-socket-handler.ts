@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 import { changePassword, checkSameLogin, confirmPassword } from "@/server/auth";
 import type { createVersionChecker } from "@/server/check-version";
 import { sendInfo, sendMaintenanceList } from "@/server/client";
-import type { ServerInfo } from "@/server/client";
+import type { Emitter } from "@/server/bun-websocket-server";
 import { readForm } from "@/server/client-form";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { log } from "@/server/logger";
@@ -21,13 +21,13 @@ import type { Settings } from "@/server/settings";
 import { legacyRequest, NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
 
-type SettingsSocket = Parameters<typeof onRequest>[1] & {
-    emit(event: string, info: ServerInfo): void;
-    readonly id: string;
-    userID: number | null;
-    sessionID: string | null;
-    readonly connected: boolean;
-};
+type SettingsSocket = Parameters<typeof onRequest>[1] &
+    Emitter & {
+        readonly id: string;
+        userID: number | null;
+        sessionID: string | null;
+        readonly connected: boolean;
+    };
 
 type SettingsServer = Omit<IgloMonitorServer, "getLoadedMonitorType"> & {
     getLoadedMonitorType(type: "real-browser"): { resetChrome(): Promise<void> } | null | undefined;

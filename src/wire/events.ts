@@ -301,8 +301,7 @@ export interface ServerInfo {
     latestVersion: string | null;
     isContainer: boolean;
     dbType: "sqlite";
-    /** The page only shows the platform and the architecture, so any name will do. */
-    runtime: { name: string; version: string; platform: string; arch: string };
+    runtime: { name: string; version: string; platform: NodeJS.Platform; arch: NodeJS.Architecture };
 }
 
 interface Game {
