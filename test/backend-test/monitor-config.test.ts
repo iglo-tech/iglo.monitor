@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import os from "node:os";
-import { accounts, createSocketHandlers, fakeMonitorLifecycle } from "@/../test/backend-test/socket-handler-harness";
+import {
+    accounts,
+    createSocketHandlers,
+    withFakeMonitorLifecycle,
+} from "@/../test/backend-test/socket-handler-harness";
 import type { Client } from "@/../test/backend-test/socket-handler-harness";
 import { loadMonitor } from "@/../test/monitors";
 import { monitorBooleanColumns, monitorPropertyColumns } from "@/db/schema/column-metadata";
@@ -96,10 +100,10 @@ beforeEach(async () => {
     client = await handlers.connect();
     await client.loginAs(accounts.admin);
     runs = [];
-    const monitors = fakeMonitorLifecycle(store, async (_userID, monitorID) => {
+    const runtime = withFakeMonitorLifecycle(store, repositories, async (_userID, monitorID) => {
         runs.push(monitorID);
     });
-    monitorSocketHandler(client.socket, store, repositories, server, os.tmpdir(), monitors);
+    monitorSocketHandler(client.socket, store, runtime, server, os.tmpdir());
 });
 
 afterEach(() => handlers.dispose());

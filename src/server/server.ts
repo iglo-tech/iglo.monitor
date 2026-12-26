@@ -189,17 +189,17 @@ async function startServer() {
         // ***************************
 
         twoFactorSocketHandler(socket, appRuntime, server);
-        monitorSocketHandler(socket, store, appRuntime, server, dataPaths.screenshotDir, monitors);
+        monitorSocketHandler(socket, store, appRuntime, server, dataPaths.screenshotDir);
         tagSocketHandler(socket, appRuntime, server);
-        settingsSocketHandler(socket, appRuntime, server, settings, versionChecker);
+        settingsSocketHandler(socket, appRuntime, io, server, settings, versionChecker);
         notificationSocketHandler(socket, appRuntime, io, server, server.notificationProviderRegistry);
-        clearSocketHandler(socket, appRuntime, io, monitors);
+        clearSocketHandler(socket, appRuntime, io);
 
         cloudflaredSocketHandler(socket, appRuntime, io);
         databaseSocketHandler(socket, appRuntime);
-        proxySocketHandler(socket, appRuntime, io, server, monitors);
+        proxySocketHandler(socket, appRuntime, io, server);
         dockerSocketHandler(socket, appRuntime, io, dataPaths.dockerTlsDir);
-        maintenanceSocketHandler(socket, appRuntime, server);
+        maintenanceSocketHandler(socket, appRuntime, io);
         apiKeySocketHandler(socket, appRuntime, io);
         remoteBrowserSocketHandler(socket, appRuntime, io, server);
         generalSocketHandler(socket, appRuntime, server, settings, versionChecker);

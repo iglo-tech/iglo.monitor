@@ -718,7 +718,10 @@ describe("database maintenance coordination", () => {
                 ["stop", runningMonitor],
                 ["start", runningMonitor, io],
             ]);
-            expect(await new MonitorLifecycleClient(appRuntime).loaded()).toEqual([runningMonitor, pausedMonitor]);
+            expect(await appRuntime.runPromise(MonitorLifecycle.use(({ loaded }) => loaded))).toEqual([
+                runningMonitor,
+                pausedMonitor,
+            ]);
             expect(runningMonitor.isStop).toBe(false);
             expect(pausedMonitor.isStop).toBe(true);
             expect(store.isOpen()).toBe(true);

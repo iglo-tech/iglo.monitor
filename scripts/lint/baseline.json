@@ -465,7 +465,6 @@
             "src/server/server-urls.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
-            "src/server/socket-handlers/settings-socket-handler.ts",
             "src/server/sqlite-store.ts",
             "src/server/tls-cert.ts",
             "src/serviceWorker.ts",
