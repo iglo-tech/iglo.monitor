@@ -1,4 +1,4 @@
-import path from "path";
+import path from "node:path";
 
 // Every iglo.monitor executable embeds the frontend and SQLite template.
 // Bun exposes no embedded files in source runs. Its virtual paths vary by OS.
@@ -26,11 +26,4 @@ function defaultDataDir() {
     return path.join(getInstallDir(), "data");
 }
 
-/**
- * Resolve a path relative to the install directory.
- */
-function resolveFromInstall(...segments: string[]) {
-    return path.join(getInstallDir(), ...segments);
-}
-
-export { isCompiledBinary, getInstallDir, defaultDataDir, resolveFromInstall };
+export { isCompiledBinary, getInstallDir, defaultDataDir };

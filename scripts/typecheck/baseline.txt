@@ -136,7 +136,6 @@ src/server/bun-http-server.ts	0	nocheck
 src/server/check-version.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/encoding.ts	0	nocheck
-src/server/hash.ts	2
 src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
 src/server/jobs/incremental-vacuum.ts	0	nocheck
@@ -168,12 +167,9 @@ src/server/monitor-types/websocket-upgrade.ts	0	nocheck
 src/server/oauth-client-credentials.ts	11
 src/server/ping.ts	0	nocheck
 src/server/process-helper.ts	0	nocheck
-src/server/runtime.ts	0	nocheck
 src/server/server-urls.ts	0	nocheck
 src/server/server.ts	0	nocheck
 src/server/shared-helpers.ts	0	nocheck
-src/server/socket-auth.ts	1
-src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
 src/serviceWorker.ts	0	nocheck
 src/stores/app.ts	0	nocheck

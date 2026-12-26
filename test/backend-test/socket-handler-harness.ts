@@ -211,11 +211,9 @@ export type Client = Awaited<ReturnType<Awaited<ReturnType<typeof createSocketHa
 /** Runs `action` once, while a handler waits for the password check. */
 export function duringPasswordCheck(action: () => Promise<Reply>) {
     const { verify } = passwordHash;
-    return spyOn(passwordHash, "verify").mockImplementationOnce(async (plain, hash) => {
-        const valid = await verify(plain, hash);
-        await action();
-        return valid;
-    });
+    return spyOn(passwordHash, "verify").mockImplementationOnce((plain, hash) =>
+        Effect.tap(verify(plain, hash), () => Effect.promise(action))
+    );
 }
 
 /** Runs `action` once, right after a handler has stored a session. */

@@ -1,12 +1,7 @@
 {
     "@nkzw/no-instanceof": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": [
-            "scripts/benchmark/aot.ts",
-            "src/server/json-query.ts",
-            "src/server/monitor-conditions/evaluator.ts",
-            "test/backend-test/domain.test.ts"
-        ]
+        "files": ["scripts/benchmark/aot.ts", "src/server/json-query.ts", "test/backend-test/domain.test.ts"]
     },
     "eqeqeq": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
@@ -73,8 +68,7 @@
             "src/server/server.ts",
             "src/serviceWorker.ts",
             "src/stores/app.ts",
-            "src/util/native-websocket-client.ts",
-            "src/util/random.ts"
+            "src/util/native-websocket-client.ts"
         ]
     },
     "no-promise-executor-return": {
@@ -82,7 +76,6 @@
         "files": [
             "scripts/benchmark/startup-memory.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/util/sleep.ts",
             "test/backend-test/docker/snmp.test.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
@@ -273,7 +266,6 @@
             "scripts/typecheck/ratchet.ts",
             "src/components/notifications/notification-form-schemas.ts",
             "src/icons/paths.ts",
-            "src/server/app-paths.ts",
             "src/server/jobs.ts",
             "src/server/monitor-http.ts",
             "src/server/monitor-runtime-registry.ts",
@@ -372,7 +364,6 @@
             "src/server/check-version.ts",
             "src/server/docker.ts",
             "src/server/encoding.ts",
-            "src/server/hash.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
@@ -402,7 +393,6 @@
             "src/server/server-urls.ts",
             "src/server/server.ts",
             "src/server/shared-helpers.ts",
-            "src/server/time-object.ts",
             "src/server/tls-cert.ts",
             "src/stores/app.ts",
             "src/util-frontend.ts",
@@ -432,7 +422,6 @@
             "src/server/check-version.ts",
             "src/server/client.ts",
             "src/server/docker.ts",
-            "src/server/hash.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
             "src/server/kafka.ts",
@@ -521,7 +510,6 @@
             "src/server/server-urls.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
-            "src/server/time-object.ts",
             "src/server/tls-cert.ts",
             "src/serviceWorker.ts",
             "src/stores/app.ts",
@@ -617,9 +605,7 @@
             "src/server/process-helper.ts",
             "src/server/server-urls.ts",
             "src/server/server.ts",
-            "src/server/socket-auth.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
-            "src/server/time-object.ts",
             "src/server/tls-cert.ts",
             "src/serviceWorker.ts",
             "src/stores/app.ts",
@@ -648,7 +634,6 @@
             "src/server/check-version.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
-            "src/server/jwt.ts",
             "src/server/model/heartbeat.ts",
             "src/server/model/monitor.ts",
             "src/server/monitor-http.ts",
@@ -666,7 +651,6 @@
             "src/server/process-helper.ts",
             "src/server/server-urls.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
-            "src/server/time-object.ts",
             "src/server/tls-cert.ts",
             "src/stores/app.ts",
             "src/util-frontend.ts",
@@ -825,7 +809,6 @@
             "src/server/proxy-validation.ts",
             "src/server/tls-cert.ts",
             "src/util-frontend.ts",
-            "src/util/random.ts",
             "test/backend-test/docker/monitors/mssql.test.ts",
             "test/backend-test/docker/monitors/mysql.test.ts",
             "test/backend-test/docker/monitors/postgres.test.ts",
@@ -882,7 +865,6 @@
             "scripts/build/generate-embedded-assets.ts",
             "scripts/dev/simple-mqtt-server.ts",
             "scripts/test/remove-playwright-test-data.ts",
-            "src/server/app-paths.ts",
             "src/server/docker.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/monitor-types/system-service.ts",
@@ -911,9 +893,7 @@
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/tailscale-ping.ts",
             "src/server/monitor-types/tcp.ts",
-            "src/server/time-object.ts",
             "src/util-frontend.ts",
-            "src/util/time.ts",
             "test/backend-test/user-resources-injection.test.ts"
         ]
     },
@@ -978,8 +958,7 @@
             "src/server/monitor-http.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/mqtt.ts",
-            "src/server/monitor-types/system-service.ts",
-            "src/server/time-object.ts"
+            "src/server/monitor-types/system-service.ts"
         ]
     },
     "unicorn/prefer-top-level-await": {

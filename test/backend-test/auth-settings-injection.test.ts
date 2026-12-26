@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -11,7 +12,6 @@ import passwordHash from "@/server/password-hash";
 import jwt from "@/server/jwt";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
-import { checkLogin } from "@/server/socket-auth";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 
@@ -36,11 +36,6 @@ afterEach(async () => {
 });
 
 describe("auth and settings storage injection", () => {
-    test("rejects an unauthenticated socket", () => {
-        expect(() => checkLogin({ userID: null })).toThrow("You are not logged in.");
-        expect(() => checkLogin({ userID: 1 })).not.toThrow();
-    });
-
     test("keeps auth, persistent sessions, 2FA, and settings isolated per store", async () => {
         const first = await createStore();
         const second = await createStore();
@@ -90,7 +85,9 @@ describe("auth and settings storage injection", () => {
             const jwtSecret = await first.getCell("SELECT value FROM setting WHERE `key` = ?", ["jwtSecret"]);
             expect(jwtSecret).toBe(created);
             expect(jwtSecret).toMatch(/^[A-Za-z0-9]{64}$/);
-            expect(jwt.verify(jwt.sign({ user: "admin" }, created), created)).toEqual({ user: "admin" });
+            expect(jwt.verify(jwt.sign({ user: "admin" }, created), created)).toEqual(
+                Result.succeed({ user: "admin" })
+            );
             expect(await second.getCell("SELECT value FROM setting WHERE `key` = ?", ["jwtSecret"])).toBeNull();
         } finally {
             await firstSettings.dispose();

@@ -1,27 +1,23 @@
 import crypto from "node:crypto";
+import * as Effect from "effect/Effect";
 
 const COST = { memoryCost: 65_536, timeCost: 2 };
 
 /** A hash with the cost of `generate` that no known password matches. */
 export const placeholder = `$argon2id$v=19$m=${COST.memoryCost},t=${COST.timeCost},p=1$${"A".repeat(43)}$${"A".repeat(43)}`;
 
-export async function generate(password: string) {
-    return await Bun.password.hash(password, { algorithm: "argon2id", ...COST });
-}
+export const generate = (password: string) => Bun.password.hash(password, { algorithm: "argon2id", ...COST });
 
 /** Whether the password matches the hash. A value that is no hash matches nothing. */
-export async function verify(password: string, hash: unknown) {
-    if (isSHA1(hash)) {
-        return verifyLegacySHA1(password, hash);
-    }
-
-    try {
-        return await Bun.password.verify(password, typeof hash === "string" && hash !== "" ? hash : placeholder);
-    } catch {
-        // The placeholder is checked instead of an unreadable hash.
-        return await Bun.password.verify(password, placeholder);
-    }
-}
+export const verify = (password: string, hash: unknown) =>
+    isSHA1(hash)
+        ? Effect.sync(() => verifyLegacySHA1(password, hash))
+        : Effect.tryPromise(() =>
+              Bun.password.verify(password, typeof hash === "string" && hash !== "" ? hash : placeholder)
+          ).pipe(
+              // The placeholder is checked instead of an unreadable hash.
+              Effect.catch(() => Effect.promise(() => Bun.password.verify(password, placeholder)))
+          );
 
 function verifyLegacySHA1(password: string, hash: string) {
     const parts = makeLegacySHA1BackwardCompatible(hash).split("$");
