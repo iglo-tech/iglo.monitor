@@ -644,7 +644,6 @@
             "src/mixins/appStore.ts",
             "src/modules/dayjs/plugin/timezone/index.ts",
             "src/notification-provider-metadata.ts",
-            "src/server/bun-websocket-server.ts",
             "src/server/check-version.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
