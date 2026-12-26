@@ -258,6 +258,27 @@ test("mysql, sqlserver: silent after the login is down at the timeout, and the c
     expect(await eventually(() => mysql.openConnections() + mssql.openConnections() === 0)).toBe(true);
 });
 
+test("sqlserver: a server that freezes after the login is down one second after the timeout at the latest", async () => {
+    const frozen = startMssql({ silence: "frozen" });
+    const { status, msg } = await within(4, () => check({ ...mssqlAt(frozen.address), timeout: 1 }));
+    expect(status).toBe(DOWN);
+    expect(msg).toBe("Database connection/query failed: MSSQL monitor timed out");
+    expect(await eventually(() => frozen.openConnections() === 0)).toBe(true);
+});
+
+test("sqlserver: a piece of a password without quotes is not taken for the server, the user or the database", async () => {
+    const target = startMssql();
+    for (const option of ["Server", "Data Source", "User Id", "Database"]) {
+        const databaseConnectionString =
+            `Server=${target.address};Database=shop;User Id=user;` +
+            `Password=${password};${option}=${wrongPassword};Encrypt=false`;
+        const { status, msg } = await check({ type: "sqlserver", databaseConnectionString });
+        expect(status).toBe(DOWN);
+        expect(msg).toContain("more than once. A value with a semicolon in it, such as a password, must be in quotes.");
+    }
+    expect(target.received).toEqual([]);
+});
+
 test("mongodb: up, and a refused login", async () => {
     const open = await startMongo();
     const closed = await startMongo({ reply: { ok: 0, code: 18, errmsg: "Authentication failed." } });

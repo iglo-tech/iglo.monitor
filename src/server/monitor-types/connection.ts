@@ -14,12 +14,16 @@ interface Driver<Connection> {
     /** Prepares a connection. It must not wait, because a stop cannot end it. */
     readonly open: Effect.Effect<Connection, CheckFailed>;
     /** Says goodbye to the server. Without it, the connection is always cut. */
-    readonly close?: (connection: Connection) => Promise<void>;
+    readonly close?: (connection: Connection) => Effect.Effect<unknown, CheckFailed>;
     /** Ends the connection at once, also while it is being made or after it was closed. */
     readonly cut: (connection: Connection) => void;
 }
 
 export const failed = (cause: unknown) => new CheckFailed({ message: errorMessage(cause), cause });
+
+/** The code that a driver gives an error. */
+export const errorCode = (error: unknown) =>
+    error instanceof Error && "code" in error ? String(error.code) : undefined;
 
 /** A call of a driver. Its error stays as it is, because `describeConnectionError` needs it. */
 export const attempt = <A>(call: (signal: AbortSignal) => PromiseLike<A>) =>
@@ -46,7 +50,7 @@ export const withConnection = <Connection, A>(
         );
         if (close !== undefined) {
             const remaining = Math.max(0, deadline - (yield* Clock.currentTimeMillis));
-            yield* attempt(() => close(connection)).pipe(Effect.timeoutOption(remaining), Effect.ignore);
+            yield* close(connection).pipe(Effect.timeoutOption(remaining), Effect.ignore);
         }
         return yield* Effect.fromResult(answer);
     });

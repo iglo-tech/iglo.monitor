@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeAll, afterAll, setDefaultTimeout } from "bun:test";
 import { OracleDbContainer, type StartedOracleDbContainer } from "@testcontainers/oraclefree";
-import { OracleDbMonitorType } from "@/server/monitor-types/oracledb";
+import { asClass } from "@/../test/prepared-checks";
+import { oracledbCheck } from "@/server/monitor-types/oracledb";
 import { UP, PENDING } from "@/constants";
 
 const ORACLE_IMAGE = "gvenzl/oracle-free:23-slim-faststart";
@@ -70,7 +71,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
         });
 
         test("check() sets status to UP when Oracle server is reachable", async () => {
-            const oracleMonitor = new OracleDbMonitorType();
+            const oracleMonitor = asClass(oracledbCheck);
             const monitor = createMonitor({
                 databaseConnectionString: connectString,
             });
@@ -81,7 +82,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
         });
 
         test("check() rejects when Oracle server is not reachable", async () => {
-            const oracleMonitor = new OracleDbMonitorType();
+            const oracleMonitor = asClass(oracledbCheck);
             const monitor = createMonitor({
                 databaseConnectionString: "localhost:1/FREEPDB1",
             });
@@ -94,7 +95,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
         });
 
         test("check() sets status to UP when custom query returns single value", async () => {
-            const oracleMonitor = new OracleDbMonitorType();
+            const oracleMonitor = asClass(oracledbCheck);
             const monitor = createMonitor({
                 databaseConnectionString: connectString,
                 databaseQuery: "SELECT 42 FROM DUAL",
@@ -106,7 +107,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
         });
 
         test("check() sets status to UP when custom query result meets condition", async () => {
-            const oracleMonitor = new OracleDbMonitorType();
+            const oracleMonitor = asClass(oracledbCheck);
             const monitor = createMonitor({
                 databaseConnectionString: connectString,
                 databaseQuery: "SELECT 42 AS value FROM DUAL",
@@ -127,7 +128,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
         });
 
         test("check() rejects when custom query result does not meet condition", async () => {
-            const oracleMonitor = new OracleDbMonitorType();
+            const oracleMonitor = asClass(oracledbCheck);
             const monitor = createMonitor({
                 databaseConnectionString: connectString,
                 databaseQuery: "SELECT 99 AS value FROM DUAL",
@@ -150,7 +151,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
         });
 
         test("check() rejects when query returns no results with conditions", async () => {
-            const oracleMonitor = new OracleDbMonitorType();
+            const oracleMonitor = asClass(oracledbCheck);
             const monitor = createMonitor({
                 databaseConnectionString: connectString,
                 databaseQuery: "SELECT 1 AS value FROM DUAL WHERE 1 = 0",
@@ -173,7 +174,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
         });
 
         test("check() rejects when query returns multiple rows with conditions", async () => {
-            const oracleMonitor = new OracleDbMonitorType();
+            const oracleMonitor = asClass(oracledbCheck);
             const monitor = createMonitor({
                 databaseConnectionString: connectString,
                 databaseQuery: "SELECT 1 AS value FROM DUAL UNION ALL SELECT 2 AS value FROM DUAL",
@@ -196,7 +197,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
         });
 
         test("check() rejects when query returns multiple columns with conditions", async () => {
-            const oracleMonitor = new OracleDbMonitorType();
+            const oracleMonitor = asClass(oracledbCheck);
             const monitor = createMonitor({
                 databaseConnectionString: connectString,
                 databaseQuery: "SELECT 1 AS col1, 2 AS col2 FROM DUAL",

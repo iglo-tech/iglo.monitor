@@ -48,7 +48,7 @@ export const postgresCheck: MonitorCheck<typeof PostgresSettings.Type> = {
             {
                 name: NAME,
                 open: open(database_connection_string, timeoutMs),
-                close: (client) => client.end(),
+                close: (client) => attempt(() => client.end()),
                 cut: (client) => client.connection.stream.destroy(),
             },
             timeoutMs,

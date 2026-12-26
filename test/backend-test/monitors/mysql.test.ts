@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { constants, generateKeyPairSync, privateDecrypt } from "node:crypto";
 import { UP } from "@/constants";
-import { MysqlMonitorType } from "@/server/monitor-types/mysql";
+import { asClass } from "@/../test/prepared-checks";
+import { mysqlCheck } from "@/server/monitor-types/mysql";
 import {
     ok,
     rows,
@@ -20,7 +21,7 @@ async function check(
 ) {
     const heartbeat = { status: 0, msg: "" };
     const monitor = { databaseConnectionString: connectionString, conditions: "[]", timeout: 5, ...values };
-    await new MysqlMonitorType().check(monitor, heartbeat, {});
+    await asClass(mysqlCheck).check(monitor, heartbeat, {});
     return heartbeat;
 }
 

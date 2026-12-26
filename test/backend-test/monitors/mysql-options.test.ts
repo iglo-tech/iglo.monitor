@@ -1,7 +1,8 @@
 import { expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { MysqlMonitorType } from "@/server/monitor-types/mysql";
+import { asClass } from "@/../test/prepared-checks";
+import { mysqlCheck } from "@/server/monitor-types/mysql";
 import { MYSQL_OPTIONS } from "@/server/monitor-types/mysql-options";
 
 test("the known options are the ones of the installed client", () => {
@@ -20,7 +21,7 @@ async function printedBy(databaseConnectionString: string) {
             printed.push(items.map((item) => Bun.inspect(item)).join(" "));
         })
     );
-    const failure: unknown = await new MysqlMonitorType()
+    const failure: unknown = await asClass(mysqlCheck)
         .check({ databaseConnectionString, timeout: 2 }, {}, {})
         .catch((error_: unknown) => error_);
     spies.forEach((spy) => spy.mockRestore());

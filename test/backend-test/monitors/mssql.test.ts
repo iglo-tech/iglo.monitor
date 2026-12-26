@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { UP } from "@/constants";
 import { describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
-import { MssqlMonitorType } from "@/server/monitor-types/mssql";
+import { asClass } from "@/../test/prepared-checks";
+import { mssqlCheck } from "@/server/monitor-types/mssql";
 import {
     packetType,
     encryption,
@@ -17,7 +18,7 @@ afterEach(stopStandIns);
 async function check(connectionString: string, values: { databaseQuery?: string; conditions?: string } = {}) {
     const heartbeat = { status: 0, msg: "" };
     const monitor = { databaseConnectionString: connectionString, conditions: "[]", timeout: 5, ...values };
-    await new MssqlMonitorType().check(monitor, heartbeat, {});
+    await asClass(mssqlCheck).check(monitor, heartbeat, {});
     return heartbeat;
 }
 
@@ -78,10 +79,12 @@ describe("MssqlMonitorType with a fake server", () => {
             conditions: JSON.stringify([condition]),
             timeout: 5,
         };
-        const caught: unknown = await new MssqlMonitorType().check(monitor, {}, {}).then(
-            () => undefined,
-            (error_: unknown) => error_
-        );
+        const caught: unknown = await asClass(mssqlCheck)
+            .check(monitor, {}, {})
+            .then(
+                () => undefined,
+                (error_: unknown) => error_
+            );
         expect(describeConnectionError(caught, secretsOfMonitor(monitor))).toBe(
             "Query result did not meet the specified conditions ([hidden])"
         );
@@ -231,13 +234,9 @@ describe("MssqlMonitorType with a fake server", () => {
     });
 
     test.each([
-        "Data Source=ADDRESS;Server=other,bad",
-        "Server=other,bad;Data Source=ADDRESS",
-        "Address=ADDRESS;Server=other,bad",
         "Server=ADDRESS;Connection Timeout=10;Timeout=bad",
         "Server=ADDRESS;Timeout=bad;Connect Timeout=10",
         "Server=ADDRESS;Timeout=bad;Connection Timeout=",
-        "Server=other,bad;Server=ADDRESS",
     ])("ignores a value that the client does not use in %s", async (options) => {
         const { address } = startServer();
         const connectionString = `${options.replace("ADDRESS", address)};User Id=user;Password=s3cret;Encrypt=false`;
@@ -245,12 +244,39 @@ describe("MssqlMonitorType with a fake server", () => {
     });
 
     test.each([
-        ["Data Source=127.0.0.1,bad;Server=127.0.0.1,1433", 'The port after the comma in the option "Data Source"'],
-        ["Server=127.0.0.1,bad;Network Address=127.0.0.1,1433", 'The port after the comma in the option "Server"'],
+        ["Data Source=127.0.0.1,bad", 'The port after the comma in the option "Data Source"'],
         ["Server=127.0.0.1,1433;Timeout=10;Connect Timeout=bad", 'The option "Connect Timeout"'],
     ])("names the option that the client uses in %s", async (connectionString, message) => {
         expect(await failure(connectionString)).toContain(message);
     });
+
+    test.each([
+        ["Data Source=ADDRESS;Server=quokka", "server"],
+        ["Server=quokka;Data Source=ADDRESS", "server"],
+        ["Address=ADDRESS;Network Address=quokka", "server"],
+        ["Server=quokka;Server=ADDRESS", "server"],
+        ["Server=ADDRESS; ; sErVeR = quokka", "server"],
+        ['Server=ADDRESS;Application Name="a;""b";Server=quokka', "server"],
+        ["Server=ADDRESS;Password=walrus;Uid=quokka", "user"],
+        ["Server=ADDRESS;Database=shop;Initial Catalog=quokka", "database"],
+    ])("refuses %s, which names something twice", async (options, name) => {
+        const { address, received } = startServer();
+        const connectionString = `${options.replace("ADDRESS", address)};User Id=user;Encrypt=false`;
+        expect(await failure(connectionString)).toBe(
+            `Error: Database connection/query failed: The connection string names the ${name} more than once. ` +
+                "A value with a semicolon in it, such as a password, must be in quotes."
+        );
+        expect(received).toEqual([]);
+    });
+
+    test.each([`"a;Server=b"`, `'a;Server=b;''Server=c'`, "{a;Server=b;}};Server=c}", "a=Server=b", "==Server=b"])(
+        "accepts the password %s",
+        async (secret) => {
+            const { address } = startServer();
+            const connectionString = `Server=${address};User Id=user;Password=${secret};Encrypt=false`;
+            expect(await check(connectionString)).toMatchObject({ status: UP });
+        }
+    );
 
     test("shows the error of a query about certificates as it is", async () => {
         const text = "The signing certificate has expired. Server did not negotiate encryption";

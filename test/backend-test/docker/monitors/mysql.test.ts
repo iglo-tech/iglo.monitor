@@ -4,7 +4,8 @@
  */
 import { describe, test, expect, beforeAll, afterAll, setDefaultTimeout } from "bun:test";
 import { MySqlContainer, type StartedMySqlContainer } from "@testcontainers/mysql";
-import { MysqlMonitorType } from "@/server/monitor-types/mysql";
+import { asClass } from "@/../test/prepared-checks";
+import { mysqlCheck } from "@/server/monitor-types/mysql";
 import { UP, PENDING } from "@/constants";
 
 setDefaultTimeout(120_000);
@@ -35,7 +36,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
     });
 
     test("check() sets status to UP when MySQL server is reachable", async () => {
-        const mysqlMonitor = new MysqlMonitorType();
+        const mysqlMonitor = asClass(mysqlCheck);
         const monitor = {
             databaseConnectionString: connectionString,
             conditions: "[]",
@@ -51,7 +52,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
     }, 30_000);
 
     test("check() rejects when MySQL server is not reachable", async () => {
-        const mysqlMonitor = new MysqlMonitorType();
+        const mysqlMonitor = asClass(mysqlCheck);
         const monitor = {
             databaseConnectionString: "mysql://invalid:invalid@localhost:13306/test",
             conditions: "[]",
@@ -67,7 +68,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
     }, 30_000);
 
     test("check() sets status to UP when custom query result meets condition", async () => {
-        const mysqlMonitor = new MysqlMonitorType();
+        const mysqlMonitor = asClass(mysqlCheck);
         const monitor = {
             databaseConnectionString: connectionString,
             databaseQuery: "SELECT 42 AS value",
@@ -92,7 +93,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
     }, 30_000);
 
     test("check() rejects when custom query result does not meet condition", async () => {
-        const mysqlMonitor = new MysqlMonitorType();
+        const mysqlMonitor = asClass(mysqlCheck);
         const monitor = {
             databaseConnectionString: connectionString,
             databaseQuery: "SELECT 99 AS value",
