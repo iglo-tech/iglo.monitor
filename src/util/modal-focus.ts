@@ -6,15 +6,19 @@ const TRAP_FOCUS = "trapfocus";
 
 /**
  * Bootstrap ignores a request to open or close a dialog that is still fading. This one remembers the last request and
- * follows it after the fade. The fields are not `#private`, because components call it through a Vue proxy.
+ * follows it after the fade, also if the request is the Escape key. The fields are not `#private`, because components
+ * call it through a Vue proxy.
  */
 class PatientModal extends Modal {
     /** Whether the last request was to open it: false from the first request to close it, also while it is fading. */
     isWanted = false;
     private isFading = false;
     private isDisposing = false;
+    /** The dialog that opened last. It is on top, so only that one takes the Escape key. */
+    private static latest: PatientModal | undefined;
     private readonly listeners = new AbortController();
     // Fields of Bootstrap that its types leave out.
+    declare private readonly _config: { keyboard: boolean };
     declare private readonly _dialog: HTMLElement;
     declare private readonly _backdrop: { _element: HTMLElement | null };
     declare private readonly _focustrap: { activate: () => void; deactivate: () => void };
@@ -39,12 +43,15 @@ class PatientModal extends Modal {
         };
         on("show.bs.modal", () => {
             this.isFading = true;
+            PatientModal.latest = this;
+            document.addEventListener("keydown", this.closeOnEscape, { capture: true, signal: this.listeners.signal });
         });
         on("hide.bs.modal", () => {
             this.isFading = true;
         });
         on("shown.bs.modal", () => {
             this.isFading = false;
+            this.ignoreEscape();
             if (this.isWanted) {
                 // Bootstrap tried it while the trap of a dialog below was active, which took the focus back.
                 this.trapFocus();
@@ -54,6 +61,7 @@ class PatientModal extends Modal {
         });
         on("hidden.bs.modal", () => {
             this.isFading = false;
+            this.ignoreEscape();
             // Bootstrap has just removed it, although another dialog can still be open.
             document.body.classList.toggle("modal-open", document.querySelector(".modal-backdrop") !== null);
             if (this.isWanted) {
@@ -96,6 +104,27 @@ class PatientModal extends Modal {
         }
     }
 
+    /**
+     * Until the end of the opening fade the focus is outside, where Bootstrap does not hear the key. It listens before
+     * all others, because a dialog below this one can have the focus and would close instead.
+     */
+    private readonly closeOnEscape = (event: KeyboardEvent) => {
+        const isInside = event.composedPath().includes(this.element);
+        const isPress = event.key === "Escape" && !event.repeat && !event.isComposing && !event.defaultPrevented;
+        if (isPress && !isInside && this._config.keyboard && PatientModal.latest === this) {
+            event.preventDefault();
+            event.stopPropagation();
+            this.hide();
+        }
+    };
+
+    private ignoreEscape() {
+        document.removeEventListener("keydown", this.closeOnEscape, { capture: true });
+        if (PatientModal.latest === this) {
+            PatientModal.latest = undefined;
+        }
+    }
+
     private close() {
         super.hide();
         // Bootstrap has just removed the focus trap of every dialog, not only of this one.
@@ -133,6 +162,7 @@ class PatientModal extends Modal {
         for (const part of [this._backdrop._element, this._dialog, this.element, this._backdrop._element]) {
             part?.dispatchEvent(new Event("transitionend"));
         }
+        this.ignoreEscape();
         this.listeners.abort();
         super.dispose();
         // Bootstrap has just cleared every field.

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { createManualMonitor, login, restoreSqliteSnapshot, openFromDetails } from "../util-test";
 
 let errors: Array<string> = [];
@@ -80,6 +80,32 @@ test("a dialog that is confirmed at once closes and keeps the choice", async ({ 
     await expect(page.locator("#draftGroupName")).toBeHidden();
 });
 
+type PressOptions = Pick<KeyboardEventInit, "repeat" | "isComposing"> & { isBefore?: boolean };
+
+/** Presses Escape where the focus is, at once after the click on a button that opens a dialog, or before it. */
+const pressEscape = (button: Locator, { isBefore = false, ...init }: PressOptions = {}) =>
+    button.evaluate(
+        (element: HTMLElement, [before, options]) => {
+            const press = () => {
+                const event = new KeyboardEvent("keydown", {
+                    key: "Escape",
+                    bubbles: true,
+                    cancelable: true,
+                    ...options,
+                });
+                document.activeElement!.dispatchEvent(event);
+            };
+            if (before) {
+                press();
+            }
+            element.click();
+            if (!before) {
+                press();
+            }
+        },
+        [isBefore, init] as const
+    );
+
 async function expectOpen(page: Page) {
     await expect(dialog(page)).toBeVisible();
     await expect(page.locator(".modal-backdrop")).toHaveCount(1);
@@ -104,6 +130,46 @@ test("the last request during a fade counts", async ({ page }) => {
     await expectClosed(page);
 });
 
+const addGroup = (page: Page) =>
+    page.locator(".input-group", { has: page.locator("#monitorGroupSelector") }).locator("button");
+
+test("Escape closes a dialog that is still opening", async ({ page }) => {
+    const opened = await countOpened(page);
+    await pressEscape(addGroup(page));
+    await expect.poll(opened).toBe(1);
+    await expectClosed(page);
+});
+
+test("Escape leaves a dialog open that did not get it as a new key press", async ({ page }) => {
+    const opened = await countOpened(page);
+    let count = 0;
+    const expectStaysOpen = async (options: Parameters<typeof pressEscape>[1]) => {
+        await pressEscape(addGroup(page), options);
+        await expect.poll(opened).toBe(++count);
+        // A remembered key would start to close it now.
+        await page.waitForTimeout(1500);
+        await expectOpen(page);
+        await clickAtOnce(page, "cancel");
+        await expectClosed(page);
+    };
+    await expectStaysOpen({ isBefore: true });
+    await expectStaysOpen({ repeat: true });
+    await expectStaysOpen({ isComposing: true });
+    await page.evaluate(() => {
+        window.addEventListener("keydown", (event) => event.preventDefault(), { capture: true });
+    });
+    await expectStaysOpen({});
+});
+
+test("Escape leaves a dialog open that does not close with the keyboard", async ({ page }) => {
+    const opened = await countOpened(page);
+    await pressEscape(page.getByTestId("add-tag-button"));
+    await expect.poll(opened).toBe(1);
+    await page.waitForTimeout(1500);
+    await expect(page.locator(".modal.show")).toBeVisible();
+    await expect(page.locator(".modal-backdrop")).toHaveCount(1);
+});
+
 test("a second click beside a dialog that is opening leaves it open", async ({ page }) => {
     const opened = await countOpened(page);
     await clickAtOnce(page, "open", "beside");
@@ -119,6 +185,7 @@ test("a second click beside a dialog that is opening leaves it open", async ({ p
 test("leaving the page while a dialog opens or closes leaves nothing behind", async ({ page }) => {
     await clickAtOnce(page, "open", "leave");
     await page.waitForURL("**/dashboard");
+    await page.keyboard.press("Escape");
     await expectClosed(page);
 
     await page.getByRole("link", { name: "Add New Monitor" }).click();
@@ -195,7 +262,19 @@ test("the page stays locked while another dialog is open", async ({ page }) => {
     await expect(page.locator(".modal-backdrop")).toHaveCount(1);
     await expectLocked();
 
-    await tag.getByRole("button", { name: "Delete" }).click();
+    // Escape closes the question that is opening, and not the dialog below it, which still has the focus.
+    const remove = tag.getByRole("button", { name: "Delete" });
+    await remove.focus();
+    const opened = await countOpened(page);
+    await pressEscape(remove);
+    await expect.poll(opened).toBe(1);
+    await expect(question).toBeHidden();
+    await page.waitForTimeout(500);
+    await expect(tag).toBeVisible();
+    await expect(page.locator(".modal-backdrop")).toHaveCount(1);
+    await expectLocked();
+
+    await remove.click();
     await expect(question).toBeFocused();
     await page.locator('a[href="/dashboard"]').first().dispatchEvent("click");
     await page.waitForURL("**/dashboard");
