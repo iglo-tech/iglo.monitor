@@ -248,8 +248,11 @@ export class Realtime extends Context.Service<
                             return;
                         }
                         const work = run(socket, event);
+                        const isMaintenance = userID !== null && maintenanceEvents.has(event.event);
+                        const turn = isMaintenance ? gate.maintain(work) : gate.run(work);
                         socket.runningEvents += 1;
-                        yield* (maintenanceEvents.has(event.event) ? gate.maintain(work) : gate.run(work)).pipe(
+                        // A refusal waits for nothing, and nothing waits for it.
+                        yield* (userID === null && socket.needsLogin(event.event) ? work : turn).pipe(
                             Effect.catchTag("ListenerError", (error) => {
                                 socket.send({ type: "error", id: event.id, message: REQUEST_FAILED });
                                 return Effect.logError(error.message);

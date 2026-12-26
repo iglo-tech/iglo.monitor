@@ -106,6 +106,7 @@ async function connectListener() {
 }
 
 const loginWith = (token: unknown) => JSON.stringify({ type: "event", event: "loginByToken", args: [token], id: "1" });
+const answerWith = (value: string) => (reply: (value: string) => void) => reply(value);
 
 const pieceOf = (part: Buffer, isLast: boolean) => Buffer.concat([Buffer.of(isLast ? 0 : 1), part]);
 
@@ -655,7 +656,8 @@ describe("the database gate", () => {
         async (clear) => {
             const realtime = await start();
             const { order, release } = holdListeners(realtime, ["one", "two", clear]);
-            const { receive } = await connect(realtime);
+            const { socket, receive } = await connect(realtime);
+            socket.userID = 1;
             const work = [receive({ type: "event", event: "one" }), receive({ type: "event", event: clear })];
             await Bun.sleep(5);
             work.push(receive({ type: "event", event: "two" }));
@@ -670,6 +672,30 @@ describe("the database gate", () => {
             expect(order.slice(3)).toEqual([`${clear} ends`, "two starts", "two ends"]);
         }
     );
+
+    test("a client without a login does not hold it, and is only refused, also if it logs in meanwhile", async () => {
+        const realtime = await start();
+        const { order, release } = holdListeners(realtime, ["one"]);
+        const { receive } = await connect(realtime);
+        const work = [receive({ type: "event", event: "one" })];
+        await Bun.sleep(5);
+
+        realtime.adapter.initialize = (socket) => {
+            socket.on("clearStatistics", Object.assign(answerWith("cleared"), { refuse: answerWith("refused") }));
+        };
+        const visitor = await connect(realtime);
+        const maintenance = realtime.gate.maintain(() => {});
+        const refusal = visitor.receive({ type: "event", event: "clearStatistics", id: "1" });
+        visitor.socket.userID = 1;
+        await refusal;
+        expect(visitor.sent).toEqual([{ type: "reply", id: "1", args: ["refused"] }]);
+        expect(order).toEqual(["one starts"]);
+
+        release("one");
+        await Promise.all([...work, maintenance]);
+        await visitor.receive({ type: "event", event: "clearStatistics", id: "2" });
+        expect(visitor.sent.at(-1)).toEqual({ type: "reply", id: "2", args: ["cleared"] });
+    });
 
     test("other events run side by side", async () => {
         const realtime = await start();

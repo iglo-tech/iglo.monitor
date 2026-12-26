@@ -10,9 +10,9 @@ function write(socket: Socket, event: string | symbol) {
     }
 }
 
-/** Writes a line for each listener that a socket gets: the ID of the socket and the event. */
+/** Writes a line for each listener that a socket gets: the ID of the socket, the event, and whether it refuses a client without a login. */
 EventEmitter.prototype.on = function on(this: Socket, event: string | symbol, listener: Listener) {
-    write(this, event);
+    write(this, "refuse" in listener ? `${String(event)} refuses` : event);
     // An alias of the original `on`.
     return this.addListener(event, listener);
 };

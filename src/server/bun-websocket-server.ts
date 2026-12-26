@@ -41,6 +41,15 @@ export interface Emitter {
 
 type Listener = Parameters<EventEmitter["on"]>[1];
 
+/** A listener for clients that are logged in. `refuse` runs instead for all others, and must not wait for anything. */
+interface GuardedListener extends Listener {
+    readonly refuse: Listener;
+}
+
+type Registered = ReturnType<EventEmitter["listeners"]>[number];
+
+const isGuarded = (listener: Registered): listener is GuardedListener => "refuse" in listener;
+
 /** Its message goes to the log, so it has nothing in it that the client sent. */
 export class ListenerError extends Schema.TaggedError<ListenerError>()("ListenerError", {
     message: Schema.String,
@@ -121,11 +130,18 @@ export class BunRealtimeSocket extends EventEmitter {
         return true;
     }
 
+    /** Whether the event does nothing without a login except to refuse it. */
+    needsLogin(event: string) {
+        const listeners = this.listeners(event);
+        return listeners.length > 0 && listeners.every(isGuarded);
+    }
+
     /**
-     * Runs the listeners of an event that the client sent. A listener cannot be stopped, so an interruption waits for
-     * it.
+     * Runs the listeners of an event that the client sent. Whether it is logged in counts from this call, also if the
+     * work starts later. A listener cannot be stopped, so an interruption waits for it.
      */
     dispatch(event: string, args: ReadonlyArray<unknown>) {
+        const isLoggedIn = this.userID !== null;
         // The listeners exist once the connection is prepared, which can be after this call.
         return Effect.suspend(() =>
             Effect.forEach(
@@ -133,7 +149,8 @@ export class BunRealtimeSocket extends EventEmitter {
                 (listener) =>
                     Effect.tryPromise({
                         try: async () => {
-                            await listener.apply(this, args);
+                            const isRefused = !isLoggedIn && isGuarded(listener);
+                            await (isRefused ? listener.refuse : listener).apply(this, args);
                         },
                         catch: (cause) =>
                             new ListenerError({

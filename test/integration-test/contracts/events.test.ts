@@ -74,6 +74,8 @@ describe("a client that is not logged in", () => {
     beforeAll(async () => {
         ({ server, client: admin } = await ContractServer.startWithAdmin({ programs: { apprise: "" } }));
         const seeds: Array<[string, ...Array<unknown>]> = [
+            // So that each test can have an address of its own.
+            ["setSettings", { trustProxy: true }, ""],
             ["add", monitorPayload({ type: "manual", active: false })],
             ["addMaintenance", { ...manualMaintenance, active: false }, { monitors: [{ id: 1 }] }],
             ["addTag", { name: "Seeded", color: "#123456" }],
@@ -120,6 +122,51 @@ describe("a client that is not logged in", () => {
         await admin.settle();
         expect(admin.since(mark)).toEqual([]);
         expect([admin.closed, stranger.closed, bystander.closed]).toEqual([false, false, false]);
+    });
+
+    test("is refused at once, also while the database has other work to do", async () => {
+        const { promise: held, resolve: release } = Promise.withResolvers<Response>();
+        server.outbound.respond = () => held;
+        const visitor = await server.connect({ "x-forwarded-for": "203.0.113.2" });
+        const hook = { name: "Hook", type: "webhook", webhookURL: "http://hook.test/hook", webhookContentType: "json" };
+        const slow = admin.request("testNotification", hook);
+        await until(() => server.outbound.requests.length === 1, "the notification");
+        const cleared = admin.request("clearStatistics");
+        const isHeldBack = () =>
+            fetch(server.url, { signal: AbortSignal.timeout(300) }).then(
+                () => false,
+                () => true
+            );
+        await until(isHeldBack, "the clear holds back other requests");
+
+        const replies = Object.entries(sessionEvents).map(([event, { args, denied }]) => ({
+            event,
+            denied,
+            received: visitor.track(event, ...args),
+        }));
+        await Bun.sleep(2000);
+        const unanswered = replies.filter(({ denied, received }) => denied !== null && received.length === 0);
+        release(new Response());
+        expect(unanswered.map(({ event }) => event)).toEqual([]);
+        await Promise.all([slow, cleared]);
+    });
+
+    test("does not hold back others with any event", async () => {
+        const { promise: held, resolve: release } = Promise.withResolvers<Response>();
+        const before = server.outbound.requests.length;
+        server.outbound.respond = () => held;
+        const visitor = await server.connect({ "x-forwarded-for": "203.0.113.1" });
+        const hook = { name: "Hook", type: "webhook", webhookURL: "http://hook.test/hook", webhookContentType: "json" };
+        const slow = admin.request("testNotification", hook);
+        await until(() => server.outbound.requests.length > before, "the notification");
+        for (const [event, { args }] of Object.entries(sessionEvents)) {
+            visitor.track(event, ...args);
+        }
+        await Bun.sleep(500);
+        const settings = await Promise.race([admin.request("getSettings"), Bun.sleep(3000).then(() => "held back")]);
+        release(new Response());
+        expect(settings).toMatchObject({ ok: true });
+        await slow;
     });
 
     test("receives nothing but the login request", async () => {

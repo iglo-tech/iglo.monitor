@@ -36,6 +36,17 @@ test("a socket gets one listener for every event, also after a login", async () 
     });
 });
 
+test("every event that needs a login refuses a client without one before it waits for anything", async () => {
+    const { server, read } = await startWithRegistrations();
+    await server.during(async () => {
+        const refusing = read()
+            .map((line) => line.split(" "))
+            .filter(([, , refuses]) => refuses === "refuses")
+            .map(([, event]) => event);
+        expect(refusing.sort()).toEqual(Object.keys(sessionEvents).sort());
+    });
+});
+
 test("the server forgets a client that closes its connection, and only that one", async () => {
     const { server, read } = await startWithRegistrations();
     await server.during(async () => {
