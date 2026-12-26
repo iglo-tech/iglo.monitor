@@ -148,6 +148,11 @@ test("system-service", async () => {
     expect(hanging.msg).toMatchSnapshot("hang");
 });
 
+test("system-service with a name that starts with a dash", async () => {
+    expect(await checkService("-dash")).toEqual({ status: UP, msg: "Service '-dash' is running." });
+    expect(calls("systemctl")).toContain("is-active -dash");
+});
+
 test("ping", async () => {
     const values = { type: "ping", ping_count: 1, ping_numeric: true, packetSize: 56, ping_per_request_timeout: 1 };
     const check = (hostname: string) => checkOnce(client, { ...values, hostname });
