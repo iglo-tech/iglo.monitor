@@ -31,6 +31,7 @@ describe("evaluateJsonQuery()", () => {
         ["missing", "Empty or undefined response. Check query syntax and response structure"],
         ["$split(state, missing)", "Empty or undefined response. Check query syntax and response structure"],
         ["list", "JSON query returned the array [1,2], but a primitive value is required."],
+        ["[1..20]", "JSON query returned the array [1,2,3,4,5,6,7,8,9,10,11,...], but"],
         ["services[0]", "response from the server is of type object"],
         ["services[", 'Expected "]" before end of expression'],
         ["$sum(state)", 'Argument 1 of function "sum" must be an array of "numbers"'],
@@ -40,6 +41,11 @@ describe("evaluateJsonQuery()", () => {
         expect(failure).toStartWith("Error: Error evaluating JSON query: ");
         expect(failure).toContain(message);
     });
+});
+
+test("evaluateJsonQuery() reads a buffer as text", async () => {
+    const result = await Effect.runPromise(evaluateJsonQuery(Buffer.from("plain text"), "", "==", "plain text"));
+    expect(result).toEqual({ status: true, response: "plain text" });
 });
 
 test("evaluateJsonata() returns the value of the expression, or undefined", async () => {

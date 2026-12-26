@@ -81,6 +81,12 @@ beforeAll(() => {
                     { headers: { "Content-Type": "application/json" } }
                 );
             }
+            if (url.pathname === "/empty-token") {
+                return Response.json({ access_token: "", token_type: "Bearer" });
+            }
+            if (url.pathname === "/negative-expiry") {
+                return Response.json({ access_token: "token", token_type: "Bearer", expires_in: -1 });
+            }
             return new Response("not found", { status: 404 });
         },
     });
@@ -159,6 +165,13 @@ describe("OAuth client credentials", () => {
         await expect(getToken(`${baseUrl}/redirect`, "id", "secret")).rejects.toEqual(
             new Error("expected 200 OK, got: 302 Found")
         );
+    });
+
+    test("refuses an empty token and a time that is negative", async () => {
+        await expect(getToken(`${baseUrl}/empty-token`, "id", "secret")).rejects.toThrow(
+            "did not include an access_token"
+        );
+        await expect(getToken(`${baseUrl}/negative-expiry`, "id", "secret")).rejects.toThrow("invalid expires_in");
     });
 
     test("times out slow requests and normalizes invalid timeouts", async () => {

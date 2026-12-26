@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import { globalpingCheck, globalpingMonitor } from "@/../test/globalping-check";
 import type { GlobalpingValues } from "@/../test/globalping-check";
 import { DOWN, UP } from "@/constants";
+import type { CertificateMonitor } from "@/server/certificate-observer";
 import type { SeenCertificate } from "@/server/services/monitor-certificates";
 import type { TypeMemory } from "@/server/monitor-types/check";
 
@@ -374,6 +375,31 @@ test("http: a JSON query without an operator is named as before", async () => {
     measurement = () => measured({ ...page, rawOutput: '{"state":"on"}' });
     expect(await check({ json_path: "state", expected_value: "on" })).toMatchObject({
         failed: expect.stringContaining("Invalid condition undefined"),
+    });
+});
+
+test.each([true, false])("http: the certificate is observed with the switches of the monitor (%p)", async (isOn) => {
+    const switches: Array<unknown> = [];
+    const certificates = {
+        observe: async (monitor: CertificateMonitor) =>
+            void switches.push([monitor.getIgnoreTls(), monitor.isEnabledExpiryNotification()]),
+    };
+    measurement = () => measured({ ...page, tls: { ...tls, authorized: true } });
+    await check({ ignore_tls: isOn, expiry_notification: !isOn }, { server: { certificates } });
+    expect(switches).toEqual([[isOn, !isOn]]);
+});
+
+test("http: a header of the monitor replaces the one of its credentials", async () => {
+    let asked = "";
+    creation = async (request) => {
+        asked = await request.text();
+        return Response.json({ id: "m1", probesCount: 1 }, { status: 202 });
+    };
+    measurement = () => measured(page);
+    const headers = '{"Authorization":"Custom 1","X-Test":"2"}';
+    expect(await check({ auth_method: "bearer", bearer_token: "b", headers })).toMatchObject({ status: UP });
+    expect(JSON.parse(asked)).toMatchObject({
+        measurementOptions: { request: { headers: { Authorization: "Custom 1", "X-Test": "2" } } },
     });
 });
 
