@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { asClass } from "@/../test/prepared-checks";
+import net from "node:net";
 import path from "node:path";
 import { UP } from "@/constants";
 import { mongodbCheck } from "@/server/monitor-types/mongodb";
+import { eventually } from "@/../test/integration-test/contracts/monitor-checks";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 import {
     startServer,
@@ -177,6 +179,29 @@ describe("MongodbMonitorType with a fake server", () => {
 
     test.each(["5", "null", "[]", '"ping"'])("needs an object as its command, not %s", async (databaseQuery) => {
         expect(await failure("mongodb://127.0.0.1:1/shop", { databaseQuery })).toContain("must be a JSON object");
+    });
+
+    test("closes a connection that the driver only opens after the stop", async () => {
+        const { port } = await startServer();
+        let accepted = 0;
+        const secure = await listen((socket) => {
+            accepted++;
+            const target = net.connect(port, "127.0.0.1");
+            socket.pipe(target).pipe(socket);
+            socket.on("close", () => target.destroy());
+            target.on("error", () => socket.destroy());
+        }, stubCertificate);
+        // The driver reads this file before it connects, and does not notice a stop meanwhile.
+        const query = `tls=true&tlsAllowInvalidCertificates=true&tlsCAFile=${encodeURIComponent(certificateFile)}`;
+        const databaseConnectionString = `mongodb://127.0.0.1:${secure}/shop?${query}`;
+        const stop = new AbortController();
+        const stopped = asClass(mongodbCheck).check({ databaseConnectionString }, {}, {}, stop.signal);
+        stop.abort();
+        expect(await Promise.allSettled([stopped])).toMatchObject([{ status: "rejected" }]);
+        expect(accepted).toBe(0);
+
+        expect(await eventually(() => accepted > 0)).toBe(true);
+        expect(await eventually(() => sockets.size === 0)).toBe(true);
     });
 
     test("connects through a SOCKS proxy", async () => {

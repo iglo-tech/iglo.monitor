@@ -1,11 +1,13 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { ContractServer, number, record, until } from "./harness";
 import { stubCertificate } from "./outbound-stub";
 import type { Client, Fields } from "./harness";
-import { StandIn, within } from "./monitor-checks";
+import { StandIn, eventually, within } from "./monitor-checks";
 import { monitorPayload } from "./payloads";
+import { sockets, startServer as startMongo, stopStandIns as stopMongo } from "./stand-ins/mongodb";
 
 setDefaultTimeout(60_000);
+afterAll(stopMongo);
 
 const hook = { name: "Hook", type: "webhook", webhookURL: "http://hook.test/hook", webhookContentType: "json" };
 
@@ -64,7 +66,6 @@ const databases: Array<[string, (port: number) => string]> = [
     ["postgres", (port) => `postgres://user:pass@127.0.0.1:${port}/shop`],
     ["redis", (port) => `redis://127.0.0.1:${port}`],
     ["redis", (port) => `rediss://127.0.0.1:${port}`],
-    ["mongodb", (port) => `mongodb://127.0.0.1:${port}/shop`],
 ];
 
 test.concurrent("a pause ends a running check of a database at once", async () => {
@@ -78,6 +79,35 @@ test.concurrent("a pause ends a running check of a database at once", async () =
             expect(record(await within(5, () => client.request("pauseMonitor", id))).ok).toBe(true);
             expect([type, await target.allClosed(2000)]).toEqual([type, true]);
         }
+        expectNoResult(server);
+    });
+});
+
+test.concurrent("a pause ends a running command of a MongoDB check at once", async () => {
+    const { port, commands } = await startMongo({ freezes: true });
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        const databaseConnectionString = `mongodb://127.0.0.1:${port}/shop`;
+        const { id } = await add(client, { type: "mongodb", databaseConnectionString });
+        await until(() => commands.length > 0, "the command");
+
+        expect(record(await within(5, () => client.request("pauseMonitor", id))).ok).toBe(true);
+        expect(await eventually(() => sockets.size === 0, 2000)).toBe(true);
+        expectNoResult(server);
+    });
+});
+
+test.concurrent("a pause does not wait for a MongoDB server without a greeting, which is left at the timeout", async () => {
+    using target = new StandIn();
+    const { server, client } = await ContractServer.startWithAdmin();
+    await server.during(async () => {
+        const databaseConnectionString = `mongodb://127.0.0.1:${target.port}/shop`;
+        const { id } = await add(client, { type: "mongodb", databaseConnectionString, timeout: 4 });
+        await until(() => target.accepted > 0, "the check");
+
+        expect(record(await within(2, () => client.request("pauseMonitor", id))).ok).toBe(true);
+        expect(await target.allClosed(6000)).toBe(true);
+        expect(target.accepted).toBe(1);
         expectNoResult(server);
     });
 });

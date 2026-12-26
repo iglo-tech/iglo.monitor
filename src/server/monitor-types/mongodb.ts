@@ -144,7 +144,8 @@ const connect = (client: MongoClient) =>
 
 /**
  * Ends every connection without a word to the server. `close` would tell it that the session has ended, and a silent
- * server keeps that waiting. The topology is not a part of the public types.
+ * server keeps that waiting. The topology is not a part of the public types. It does not know a connection whose server
+ * has not answered the greeting yet: the driver ends that one at `connectTimeoutMS`.
  */
 function cut(client: MongoClient) {
     const { topology }: MongoClient & { readonly topology?: { close: () => void } } = client;
