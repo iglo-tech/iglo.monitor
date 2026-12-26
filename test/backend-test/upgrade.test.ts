@@ -1,5 +1,4 @@
-// @ts-nocheck
-
+/* oxlint-disable typescript/await-thenable -- Bun's types do not say that a `rejects` matcher returns a promise. */
 import { setDefaultTimeout, describe, test, expect, beforeEach, afterEach } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -8,6 +7,8 @@ import { Database as BunDatabase } from "bun:sqlite";
 import { applySqlFile } from "@/db/schema/sql-utils";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { LATEST_SCHEMA_VERSION, SCHEMA_VERSION_KEY } from "@/server/db-migrations";
+import { record, string } from "@/../test/integration-test/contracts/harness";
+import type { Fields } from "@/../test/integration-test/contracts/harness";
 import { connectAndUpgrade, storedVersion } from "./starting-schemas";
 
 setDefaultTimeout(30_000);
@@ -19,7 +20,7 @@ const templatePath = path.join(projectRoot, "out/kuma.db");
 const smtpConfig =
     '{"type":"smtp","smtpHost":"mail.example.invalid","smtpPort":2525,"smtpSecure":false,"smtpFrom":"sender@example.invalid","smtpTo":"recipient@example.invalid"}';
 
-function loadSqlFixture(dbPath, sql) {
+function loadSqlFixture(dbPath: string, sql: string) {
     if (fs.existsSync(dbPath)) {
         fs.unlinkSync(dbPath);
     }
@@ -32,27 +33,35 @@ function loadSqlFixture(dbPath, sql) {
     }
 }
 
-function readSettingValue(dbPath, key) {
+function readSettingValue(dbPath: string, key: string) {
     const db = new BunDatabase(dbPath, { readonly: true });
     try {
-        return db.query('SELECT value FROM setting WHERE "key" = ?').get(key)?.value;
+        return db.query<{ value: string }, [string]>('SELECT value FROM setting WHERE "key" = ?').get(key)?.value;
     } finally {
         db.close();
     }
 }
 
-function readUserCount(dbPath) {
+function readUserCount(dbPath: string) {
     const db = new BunDatabase(dbPath, { readonly: true });
     try {
-        return db.query("SELECT COUNT(*) AS count FROM user").get().count;
+        return db.query<{ count: number }, []>("SELECT COUNT(*) AS count FROM user").get()?.count;
     } finally {
         db.close();
     }
+}
+
+type StoreOptions = NonNullable<ConstructorParameters<typeof SQLiteStore>[0]>;
+type StoreDatabase = ReturnType<NonNullable<StoreOptions["databaseFactory"]>>;
+
+async function readConfig(store: SQLiteStore, notificationID: number) {
+    const config = await store.getCell("SELECT config FROM notification WHERE id = ?", [notificationID]);
+    return record(JSON.parse(string(config)));
 }
 
 describe("Upstream Kuma upgrade", () => {
-    let dir;
-    let store;
+    let dir: string;
+    let store: SQLiteStore;
 
     beforeEach(async () => {
         dir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-upgrade-"));
@@ -126,8 +135,8 @@ describe("Upstream Kuma upgrade", () => {
 });
 
 describe("Resend interval migration", () => {
-    let dir;
-    let store;
+    let dir: string;
+    let store: SQLiteStore | undefined;
 
     beforeEach(() => {
         dir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-resend-migration-"));
@@ -157,7 +166,7 @@ describe("Resend interval migration", () => {
         await connectAndUpgrade(store, dbPath);
 
         expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
-        expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).toMatchObject({
+        expect(await readConfig(store, 4)).toMatchObject({
             resendInterval: 11,
         });
         expect(
@@ -196,9 +205,7 @@ describe("Resend interval migration", () => {
             store = new SQLiteStore();
             await connectAndUpgrade(store, dbPath);
 
-            expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).not.toHaveProperty(
-                "resendInterval"
-            );
+            expect(await readConfig(store, 4)).not.toHaveProperty("resendInterval");
         }
     );
 
@@ -274,12 +281,14 @@ describe("Resend interval migration", () => {
         db.run(
             "INSERT INTO monitor_notification (monitor_id, notification_id) VALUES (1,1), (2,1), (1,2), (3,2), (2,4), (1,5), (5,6)"
         );
-        const indexes = db.query("SELECT name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name").all();
-        const monitorKeys = db.query("PRAGMA foreign_key_list(monitor)").all();
-        const relationKeys = db.query("PRAGMA foreign_key_list(monitor_notification)").all();
-        const monitorRows = db.query("SELECT id, name, interval FROM monitor ORDER BY id").all();
+        const indexes = db
+            .query<Fields, []>("SELECT name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name")
+            .all();
+        const monitorKeys = db.query<Fields, []>("PRAGMA foreign_key_list(monitor)").all();
+        const relationKeys = db.query<Fields, []>("PRAGMA foreign_key_list(monitor_notification)").all();
+        const monitorRows = db.query<Fields, []>("SELECT id, name, interval FROM monitor ORDER BY id").all();
         const relations = db
-            .query("SELECT id, monitor_id, notification_id FROM monitor_notification ORDER BY id")
+            .query<Fields, []>("SELECT id, monitor_id, notification_id FROM monitor_notification ORDER BY id")
             .all();
         db.close();
 
@@ -320,7 +329,7 @@ describe("Resend interval migration", () => {
         store = new SQLiteStore();
         await connectAndUpgrade(store, dbPath);
         expect(await storedVersion(store)).toBe(LATEST_SCHEMA_VERSION);
-        expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 1"))).toEqual({
+        expect(await readConfig(store, 1)).toEqual({
             type: "smtp",
             resendInterval: 2,
         });
@@ -355,7 +364,7 @@ describe("Resend interval migration", () => {
         store = new SQLiteStore();
         await connectAndUpgrade(store, dbPath);
 
-        expect(JSON.parse(await store.getCell("SELECT config FROM notification WHERE id = 4"))).toMatchObject({
+        expect(await readConfig(store, 4)).toMatchObject({
             resendInterval: 30,
         });
         expect(
@@ -377,8 +386,8 @@ describe("Resend interval migration", () => {
 });
 
 describe("Upstream Kuma Knex end-state", () => {
-    let dir;
-    let store;
+    let dir: string;
+    let store: SQLiteStore;
 
     beforeEach(async () => {
         dir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-knex-endstate-"));
@@ -420,8 +429,8 @@ describe("Upstream Kuma Knex end-state", () => {
 });
 
 describe("Fresh iglo.monitor template", () => {
-    let dir;
-    let store;
+    let dir: string;
+    let store: SQLiteStore | undefined;
 
     beforeEach(() => {
         dir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-fresh-"));
@@ -461,29 +470,25 @@ describe("Upgrade transaction recovery", () => {
         let failFirstDataStatement = true;
         const store = new SQLiteStore({
             databaseFactory(sqlitePath, options) {
-                const db = new BunDatabase(sqlitePath, options);
+                const db: StoreDatabase = new BunDatabase(sqlitePath, options);
                 return {
                     query(sql) {
                         const statement = db.query(sql);
-                        return new Proxy(statement, {
-                            get(target, property) {
-                                if (property === "run") {
-                                    return (...params) => {
-                                        if (
-                                            insideTransaction &&
-                                            failFirstDataStatement &&
-                                            /^\s*UPDATE status_page SET analytics_type/.test(sql)
-                                        ) {
-                                            failFirstDataStatement = false;
-                                            throw new Error("forced first upgrade data statement failure");
-                                        }
-                                        return target.run(...params);
-                                    };
+                        return {
+                            all: (...params) => statement.all(...params),
+                            get: (...params) => statement.get(...params),
+                            run(...params) {
+                                if (
+                                    insideTransaction &&
+                                    failFirstDataStatement &&
+                                    /^\s*UPDATE status_page SET analytics_type/.test(sql)
+                                ) {
+                                    failFirstDataStatement = false;
+                                    throw new Error("forced first upgrade data statement failure");
                                 }
-                                const value = Reflect.get(target, property, target);
-                                return typeof value === "function" ? value.bind(target) : value;
+                                return statement.run(...params);
                             },
-                        });
+                        };
                     },
                     run(sql, ...params) {
                         const result = db.run(sql, ...params);

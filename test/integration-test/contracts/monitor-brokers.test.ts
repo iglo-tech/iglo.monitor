@@ -119,13 +119,23 @@ describe("mqtt", () => {
         ],
         ["a scheme in the host", { hostname: "mqtt://127.0.0.1" }],
         ["a web address as the host", { hostname: "http://127.0.0.1" }],
-        ["TLS with a server that has none", { hostname: "mqtts://127.0.0.1", timeout: 2 }],
         // Bug #641: these two do not say that the topic is the reason.
         ["no topic", { mqttTopic: "", timeout: 2 }],
         ["a topic that MQTT does not allow", { mqttTopic: "shop/#/x", timeout: 2 }],
     ])("%s", async (_name, values) => {
         const { msg, ...result } = await check(mqtt(values));
         expect({ ...result, msg: msg.replaceAll(String(broker.port), "<port>") }).toMatchSnapshot();
+        expect(await broker.allClosed()).toBe(true);
+    });
+
+    test("TLS with a server that has none", async () => {
+        const { msg, ...result } = await check(mqtt({ hostname: "mqtts://127.0.0.1", timeout: 2 }));
+        expect(result).toEqual({ status: DOWN, ping: false });
+        // The text is the one of Bun: 1.5.0, which runs the source, and the compiler of the binary (1.4.6) differ.
+        expect([
+            "Client network socket disconnected before secure TLS connection was established",
+            "Socket is closed",
+        ]).toContain(msg);
         expect(await broker.allClosed()).toBe(true);
     });
 

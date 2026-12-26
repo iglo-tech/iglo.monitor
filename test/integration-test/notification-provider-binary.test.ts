@@ -1,10 +1,11 @@
-// @ts-nocheck
-
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Database } from "bun:sqlite";
+import { withTimeout } from "@/../test/integration-test/auth-security/harness";
+import { number, record, string } from "@/../test/integration-test/contracts/harness";
+import type { Fields, Json } from "@/../test/integration-test/contracts/harness";
 import { launchServer } from "@/../test/integration-test/server-process";
 
 setDefaultTimeout(60_000);
@@ -12,36 +13,33 @@ setDefaultTimeout(60_000);
 const projectRoot = path.join(import.meta.dirname, "../..");
 const binaryPath = process.env.IGLO_MONITOR_BINARY ? path.resolve(projectRoot, process.env.IGLO_MONITOR_BINARY) : null;
 
-let appProcess;
-let dataDir;
-let realtimeSocket;
-let smtpServer;
-let standaloneDir;
+let appProcess: ReturnType<typeof launchServer>["child"] | undefined;
+let dataDir = "";
+let realtimeSocket: WebSocket | undefined;
+let smtpServer: ReturnType<typeof startSMTPServer>["server"] | undefined;
+let standaloneDir = "";
 
-function withTimeout(promise, timeout, message) {
-    let timeoutID;
-    return Promise.race([
-        promise,
-        new Promise((_, reject) => {
-            timeoutID = setTimeout(() => reject(new Error(message)), timeout);
-        }),
-    ]).finally(() => clearTimeout(timeoutID));
+/** Fails a test that runs without a compiled executable. */
+function requireBinary() {
+    if (binaryPath === null) {
+        throw new Error("IGLO_MONITOR_BINARY must point to a compiled iglo.monitor executable");
+    }
+    return binaryPath;
 }
 
 function startSMTPServer() {
     let receivedMessage = false;
-    const state = new WeakMap();
 
-    const server = Bun.listen({
+    const server = Bun.listen<{ buffer: string; receivingData: boolean }>({
         hostname: "127.0.0.1",
         port: 0,
         socket: {
             open(socket) {
-                state.set(socket, { buffer: "", receivingData: false });
+                socket.data = { buffer: "", receivingData: false };
                 socket.write("220 iglo-monitor-test ESMTP\r\n");
             },
             data(socket, chunk) {
-                const connection = state.get(socket);
+                const connection = socket.data;
                 connection.buffer += chunk.toString();
 
                 if (connection.receivingData) {
@@ -82,7 +80,7 @@ function startSMTPServer() {
     };
 }
 
-async function startApp({ executable = binaryPath, cwd = projectRoot } = {}) {
+async function startApp({ executable = requireBinary(), cwd = projectRoot } = {}) {
     const server = launchServer({
         command: [executable],
         cwd,
@@ -93,30 +91,31 @@ async function startApp({ executable = binaryPath, cwd = projectRoot } = {}) {
     return await server.listening();
 }
 
-async function connectRealtime(url) {
+async function connectRealtime(url: string) {
     const socket = new WebSocket(url);
-    const callbacks = new Map();
+    const callbacks = new Map<string, { resolve: (reply: Json) => void; reject: (error: Error) => void }>();
     let nextID = 1;
-    let handlersReady;
+    let handlersReady = false;
 
-    const ready = new Promise((resolve, reject) => {
+    const ready = new Promise<void>((resolve, reject) => {
         socket.addEventListener("error", () => reject(new Error("WebSocket connection failed")), { once: true });
         socket.addEventListener("close", () => reject(new Error("WebSocket closed before login handlers were ready")), {
             once: true,
         });
         socket.addEventListener("message", (event) => {
-            const message = JSON.parse(String(event.data));
+            const message = record(JSON.parse(String(event.data)));
             if (message.type === "event" && message.event === "loginRequired") {
                 handlersReady = true;
                 resolve();
             } else if ((message.type === "reply" || message.type === "error") && message.id) {
-                const callback = callbacks.get(message.id);
+                const id = string(message.id);
+                const callback = callbacks.get(id);
                 if (callback) {
-                    callbacks.delete(message.id);
+                    callbacks.delete(id);
                     if (message.type === "error") {
-                        callback.reject(new Error(message.message));
+                        callback.reject(new Error(String(message.message)));
                     } else {
-                        callback.resolve(message.args?.[0]);
+                        callback.resolve(Array.isArray(message.args) ? message.args[0] : undefined);
                     }
                 }
             }
@@ -127,14 +126,16 @@ async function connectRealtime(url) {
 
     return {
         socket,
-        request(event, ...args) {
+        async request(event: string, ...args: Array<unknown>): Promise<Fields> {
             if (!handlersReady) {
                 throw new Error("WebSocket handlers are not ready");
             }
             const id = String(nextID++);
-            const reply = new Promise((resolve, reject) => callbacks.set(id, { resolve, reject }));
+            const reply = new Promise<Json>((resolve, reject) => {
+                callbacks.set(id, { resolve, reject });
+            });
             socket.send(JSON.stringify({ type: "event", event, args, id }));
-            return withTimeout(reply, 10_000, `No reply for WebSocket event ${event}`);
+            return record(await withTimeout(reply, 10_000, `No reply for WebSocket event ${event}`));
         },
     };
 }
@@ -145,20 +146,22 @@ async function stopApp() {
     }
     appProcess.kill("SIGTERM");
     try {
-        await withTimeout(appProcess.exited, 5_000, "iglo.monitor did not stop after SIGTERM");
+        await withTimeout(appProcess.exited, 5000, "iglo.monitor did not stop after SIGTERM");
     } catch {
         appProcess.kill("SIGKILL");
         await appProcess.exited;
     }
 }
 
-async function waitForHeartbeat(monitorID) {
+async function waitForHeartbeat(monitorID: Json) {
     const deadline = Date.now() + 10_000;
     while (Date.now() < deadline) {
         const database = new Database(path.join(dataDir, "kuma.db"), { readonly: true });
         const heartbeat = database
-            .query("SELECT status, msg FROM heartbeat WHERE monitor_id = ? ORDER BY id DESC LIMIT 1")
-            .get(monitorID);
+            .query<{ status: number; msg: string }, [number]>(
+                "SELECT status, msg FROM heartbeat WHERE monitor_id = ? ORDER BY id DESC LIMIT 1"
+            )
+            .get(number(monitorID));
         database.close();
         if (heartbeat) {
             return heartbeat;
@@ -182,14 +185,13 @@ afterEach(async () => {
 
 describe("compiled runtime loading", () => {
     test("compiled executable does not contain the database template generator", () => {
-        const executable = fs.readFileSync(binaryPath);
+        const executable = fs.readFileSync(requireBinary());
         expect(executable.includes("$bunfs/root/scripts/build/")).toBe(false);
         expect(executable.includes("into generated out/kuma.db")).toBe(false);
     });
 
     test("compiled executable runs SMTP provider and monitor factories through production flows", async () => {
-        expect(binaryPath, "IGLO_MONITOR_BINARY must point to a compiled iglo.monitor executable").toBeTruthy();
-        expect(fs.existsSync(binaryPath)).toBe(true);
+        expect(fs.existsSync(requireBinary())).toBe(true);
 
         dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-compiled-smtp-"));
         const smtp = startSMTPServer();
@@ -261,15 +263,15 @@ describe("compiled runtime loading", () => {
     }, 60_000);
 
     test("standalone executable serves embedded assets and records a ping heartbeat", async () => {
-        expect(binaryPath, "IGLO_MONITOR_BINARY must point to a compiled iglo.monitor executable").toBeTruthy();
+        const executable = requireBinary();
         dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-compiled-ping-"));
         standaloneDir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-compiled-standalone-"));
-        const standaloneBinary = path.join(standaloneDir, path.basename(binaryPath));
-        fs.copyFileSync(binaryPath, standaloneBinary);
+        const standaloneBinary = path.join(standaloneDir, path.basename(executable));
+        fs.copyFileSync(executable, standaloneBinary);
         if (process.platform !== "win32") {
             fs.chmodSync(standaloneBinary, 0o755);
         }
-        expect(fs.readdirSync(standaloneDir)).toEqual([path.basename(binaryPath)]);
+        expect(fs.readdirSync(standaloneDir)).toEqual([path.basename(executable)]);
 
         const appPort = await startApp({ executable: standaloneBinary, cwd: standaloneDir });
         const dashboard = await fetch(`http://127.0.0.1:${appPort}/dashboard`);

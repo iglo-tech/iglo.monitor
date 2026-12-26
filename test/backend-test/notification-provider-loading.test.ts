@@ -1,6 +1,5 @@
-// @ts-nocheck
-
-import { describe, test, expect } from "bun:test";
+/* oxlint-disable typescript/await-thenable -- Bun's types do not say that a `rejects` matcher returns a promise. */
+import { describe, test, expect, spyOn } from "bun:test";
 import * as Effect from "effect/Effect";
 import fs from "node:fs";
 import os from "node:os";
@@ -9,6 +8,9 @@ import { getNotificationProviderModuleMap, NOTIFICATION_PROVIDER_REGISTRY } from
 import { OPTIONAL_NOTIFICATION_PROVIDERS } from "@/server/notification-provider-registry";
 import { Notification } from "@/server/notification";
 import { fakeProvider, testRegistry } from "@/../test/notification-registry";
+
+const createRegistry = (runtime: string) =>
+    testRegistry({ loaders: { test: async () => ({ default: fakeProvider("test", () => runtime) }) } });
 
 describe("notification provider compile-safe loading", () => {
     test("every metadata provider loads through the runtime registry", async () => {
@@ -20,8 +22,8 @@ describe("notification provider compile-safe loading", () => {
 
         for (const name of Object.keys(moduleMap)) {
             const provider = await providers.get(name);
-            expect(provider.name).toBe(name);
-            expect(typeof provider.send).toBe("function");
+            expect(provider?.name).toBe(name);
+            expect(typeof provider?.send).toBe("function");
         }
 
         expect(providers.getLoadedProviders().sort()).toEqual(registryKeys);
@@ -63,13 +65,15 @@ describe("notification provider compile-safe loading", () => {
 
     test("Notification.send resolves smtp provider instead of missing-module error", async () => {
         const providers = testRegistry();
-        let captured = null;
+        const captured: Array<{ type: unknown; msg: string }> = [];
         const provider = await providers.get("smtp");
-        const originalSend = provider.send.bind(provider);
-        provider.send = async (notification, msg) => {
-            captured = { type: notification.type, msg };
-            return "Sent Successfully.";
-        };
+        if (provider === null) {
+            throw new Error("The smtp provider is missing");
+        }
+        const send = spyOn(provider, "send").mockImplementation((notification, msg) => {
+            captured.push({ type: notification.type, msg });
+            return Promise.resolve("Sent Successfully.");
+        });
 
         try {
             const result = await Notification.send(
@@ -86,9 +90,9 @@ describe("notification provider compile-safe loading", () => {
             );
 
             expect(result).toBe("Sent Successfully.");
-            expect(captured).toEqual({ type: "smtp", msg: "iglo.monitor Test" });
+            expect(captured).toEqual([{ type: "smtp", msg: "iglo.monitor Test" }]);
         } finally {
-            provider.send = originalSend;
+            send.mockRestore();
         }
     });
 
@@ -113,14 +117,13 @@ describe("notification provider compile-safe loading", () => {
         ["has another type", { type: "other", send: () => Effect.succeed("Sent.") }],
         ["is missing", undefined],
     ])("refuses a provider that %s when it is loaded", async (_name, provider) => {
+        // @ts-expect-error -- A provider module can break its type.
         const providers = testRegistry({ loaders: { test: async () => ({ default: provider }) } });
         await expect(providers.get("test")).rejects.toThrow('Invalid notification provider factory for "test"');
         expect(providers.getLoadedProviders()).toEqual([]);
     });
 
     test("Notification.send uses the provider registry passed by its runtime", async () => {
-        const createRegistry = (runtime) =>
-            testRegistry({ loaders: { test: async () => ({ default: fakeProvider("test", () => runtime) }) } });
         const first = createRegistry("first");
         const second = createRegistry("second");
 
