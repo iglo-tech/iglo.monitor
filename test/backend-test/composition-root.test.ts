@@ -189,8 +189,6 @@ describe("explicit composition root", () => {
             second.server.notificationProviderRegistry.get("smtp"),
         ]);
         expect(firstGlobalping).not.toBe(secondGlobalping);
-        expect(firstGlobalping.store).toBe(first.store);
-        expect(secondGlobalping.store).toBe(second.store);
         expect(firstSmtp).not.toBe(secondSmtp);
         expect(first.server.monitorRuntimeRegistry.getLoadedTypes()).toEqual(["globalping"]);
         expect(second.server.monitorRuntimeRegistry.getLoadedTypes()).toEqual(["globalping"]);

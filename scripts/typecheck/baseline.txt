@@ -133,10 +133,8 @@ src/pages/Setup.vue	8
 src/router.ts	0	nocheck
 src/server/docker.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
-src/server/monitor-types/globalping.ts	0	nocheck
 src/server/monitor-types/monitor-type.ts	0	nocheck
 src/server/monitor-types/real-browser-monitor-type.ts	0	nocheck
-src/server/oauth-client-credentials.ts	11
 src/server/process-helper.ts	0	nocheck
 src/server/server.ts	0	nocheck
 src/server/shared-helpers.ts	0	nocheck
@@ -151,7 +149,6 @@ test/backend-test/check-translations.test.ts	1
 test/backend-test/composition-root.test.ts	0	nocheck
 test/backend-test/db-lifecycle-injection.test.ts	0	nocheck
 test/backend-test/gamedig-map.test.ts	0	nocheck
-test/backend-test/globalping.test.ts	0	nocheck
 test/backend-test/http-client.test.ts	0	nocheck
 test/backend-test/maintenance.test.ts	0	nocheck
 test/backend-test/monitor-lifecycle.test.ts	0	nocheck
@@ -163,7 +160,6 @@ test/backend-test/monitors/websocket.test.ts	0	nocheck
 test/backend-test/native-utils.test.ts	0	nocheck
 test/backend-test/notification-provider-loading.test.ts	0	nocheck
 test/backend-test/notification-provider-metadata.test.ts	0	nocheck
-test/backend-test/oauth-client-credentials.test.ts	0	nocheck
 test/backend-test/ping-chart.test.ts	0	nocheck
 test/backend-test/proxy-validation.test.ts	0	nocheck
 test/backend-test/real-browser-monitor-lifecycle.test.ts	0	nocheck

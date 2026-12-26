@@ -114,6 +114,9 @@ src/server/monitor-types/radius.ts
 src/server/http-utils.ts
 src/server/monitor-types/gamedig.ts
 src/server/monitor-types/steam.ts
+src/server/monitor-types/globalping.ts
+src/server/json-query.ts
+src/server/oauth-client-credentials.ts
 test/backend-test/http-utils.test.ts
 test/backend-test/monitors/gamedig.test.ts
 test/backend-test/monitors/steam.test.ts
@@ -132,3 +135,7 @@ src/stores/app-state.ts
 src/util/dev-base-url.ts
 src/util/event-emitter.ts
 src/util/native-websocket-client.ts
+test/globalping-check.ts
+test/backend-test/globalping.test.ts
+test/backend-test/json-query.test.ts
+test/backend-test/oauth-client-credentials.test.ts
