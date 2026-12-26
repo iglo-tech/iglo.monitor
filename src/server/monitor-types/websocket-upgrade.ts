@@ -6,7 +6,7 @@ import { CheckError, checkError } from "@/server/connection-error";
 import { checkStatusCode } from "@/server/http-utils";
 import { checkFailed } from "@/server/monitor-types/check";
 import type { MonitorCheck, TypeMemory } from "@/server/monitor-types/check";
-import { attempt, withConnection } from "@/server/monitor-types/connection";
+import { withConnection } from "@/server/monitor-types/connection";
 import { pending } from "@/server/monitor-types/pending";
 import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
 
@@ -97,19 +97,15 @@ export const webSocketOptions = Effect.fnUntraced(function* (settings: WebSocket
         }
     } else if (settings.auth_method === "oauth2-cc") {
         if (new Date((memory.oauthAccessToken?.expires_at ?? 0) * 1000) <= new Date()) {
-            memory.oauthAccessToken = yield* attempt((signal) =>
-                getOAuthClientCredentialsToken(
-                    settings.oauth_token_url,
-                    settings.oauth_client_id,
-                    settings.oauth_client_secret,
-                    settings.oauth_scopes ?? undefined,
-                    settings.oauth_audience ?? undefined,
-                    // A stored null or empty text is refused. Only a monitor without the setting gets the default.
-                    settings.oauth_auth_method === undefined ? undefined : String(settings.oauth_auth_method),
-                    handshakeTimeout,
-                    undefined,
-                    signal
-                )
+            memory.oauthAccessToken = yield* getOAuthClientCredentialsToken(
+                settings.oauth_token_url,
+                settings.oauth_client_id,
+                settings.oauth_client_secret,
+                settings.oauth_scopes ?? undefined,
+                settings.oauth_audience ?? undefined,
+                // A stored null or empty text is refused. Only a monitor without the setting gets the default.
+                settings.oauth_auth_method === undefined ? undefined : String(settings.oauth_auth_method),
+                handshakeTimeout
             );
         }
         const token = memory.oauthAccessToken;

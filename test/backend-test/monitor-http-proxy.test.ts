@@ -172,6 +172,17 @@ test("the token request takes the proxy, also when the page refuses an old token
     expect(httpProxy.requests).toEqual([page, token, page]);
 });
 
+test("a token without an end is used again, and one that ends at null is replaced", async () => {
+    const page = "GET http://behind-proxy.test/page true";
+    const old = { access_token: "old", token_type: "Bearer" };
+    await check({ ...withToken, oauthAccessToken: old });
+    expect(httpProxy.requests).toEqual([page]);
+
+    httpProxy.requests.length = 0;
+    await check({ ...withToken, oauthAccessToken: { ...old, expires_at: null } });
+    expect(httpProxy.requests).toEqual(["POST http://token.test/token true", page]);
+});
+
 const deadPort = 9;
 test.each<[string, Partial<typeof proxyRow> | null, string]>([
     ["disabled", { active: 0 }, "Assigned proxy is inactive"],
