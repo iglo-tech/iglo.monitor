@@ -10,9 +10,11 @@ import { DOWN, PENDING, UP } from "@/constants";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { observeUntil } from "@/server/certificate-observer";
 import { STOPPED } from "@/server/notifications/delivery-failed";
-import { areGroupsActive, readMonitorTree } from "@/server/monitor-tree";
+import { MONITOR_TREE_SQL, MonitorTree } from "@/server/monitor-tree";
 import { Notification } from "@/server/notification";
+import { areGroupsActive } from "@/server/services/active-groups";
 import { Heartbeats } from "@/server/services/heartbeats";
+import { Sqlite } from "@/server/services/sqlite";
 
 const group = 1;
 const child = 2;
@@ -23,6 +25,13 @@ let sent: Array<string>;
 let restore: Array<{ mockRestore: () => void }>;
 
 const pauseGroup = () => handlers.store.exec("UPDATE monitor SET active = 0 WHERE id = ?", [group]);
+const isRunnable = (monitorID: number) =>
+    Effect.runPromise(
+        Effect.provide(
+            Sqlite.use((sqlite) => areGroupsActive(sqlite, monitorID)),
+            Sqlite.layerFromStore(handlers.store)
+        )
+    );
 const beats = () => handlers.store.getCol("SELECT status FROM heartbeat WHERE monitor_id = ?", [child]);
 
 /** Runs one check that ends as down, with a change of the group at one of its steps. */
@@ -360,7 +369,7 @@ test.each([
     for (const id of paused) {
         await store.exec("UPDATE monitor SET active = 0 WHERE id = ?", [id]);
     }
-    expect(await areGroupsActive(store, 12)).toBe(expected);
+    expect(await isRunnable(12)).toBe(expected);
 });
 
 test("a monitor in a stored loop has no group, and one below the loop has only the first", async () => {
@@ -371,9 +380,9 @@ test("a monitor in a stored loop has no group, and one below the loop has only t
     await store.exec(
         "UPDATE monitor SET parent = CASE id WHEN 10 THEN 11 ELSE 10 END, active = id <> 11 WHERE id >= 10"
     );
-    expect(await Promise.all([10, 11, 12].map((id) => areGroupsActive(store, id)))).toEqual([true, true, true]);
+    expect(await Promise.all([10, 11, 12].map(isRunnable))).toEqual([true, true, true]);
     await store.exec("UPDATE monitor SET active = 0 WHERE id = 10");
-    expect(await Promise.all([10, 11, 12].map((id) => areGroupsActive(store, id)))).toEqual([true, true, false]);
+    expect(await Promise.all([10, 11, 12].map(isRunnable))).toEqual([true, true, false]);
 });
 
 test("the tree ends at a stored loop", async () => {
@@ -393,7 +402,7 @@ test("the tree ends at a stored loop", async () => {
         ]);
     }
     await store.exec("UPDATE monitor SET parent = 11 WHERE id = 10");
-    const tree = await readMonitorTree(store);
+    const tree = new MonitorTree(await store.getAll(MONITOR_TREE_SQL));
     const read = (id: number) => [tree.isInLoop(id), tree.groupNames(id), tree.descendantIDs(id)];
     expect(read(10)).toEqual([true, [], [12, 13]]);
     expect(read(11)).toEqual([true, [], []]);

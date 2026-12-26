@@ -676,7 +676,6 @@
             "scripts/build/generate-embedded-assets.ts",
             "scripts/build/release.test.ts",
             "src/server/monitor-http.ts",
-            "src/server/sqlite-store.ts",
             "test/backend-test/public-feature-removal.test.ts",
             "test/backend-test/schema-upgrade-paths.test.ts",
             "test/e2e/specs/default-notifications.spec.ts",
@@ -926,7 +925,6 @@
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/websocket-upgrade.ts",
             "src/server/oauth-client-credentials.ts",
-            "src/server/sqlite-store.ts",
             "src/server/tls-cert.ts",
             "test/backend-test/native-utils.test.ts"
         ]

@@ -1,11 +1,16 @@
 import fs from "node:fs";
 import { Database as BunDatabase, SQLiteError } from "bun:sqlite";
-import type { SQLQueryBindings } from "bun:sqlite";
 
 // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Only a schema of its reader says what is in a row.
 export type StoredRow = Record<string, unknown>;
 
-type SQLiteDatabase = Pick<BunDatabase, "query" | "run" | "close" | "inTransaction">;
+interface Statement {
+    // Bun checks the values itself: it throws on a Date, but stores undefined and NaN as null.
+    run(...params: Array<unknown>): void;
+    all(...params: Array<unknown>): Array<StoredRow>;
+    get(...params: Array<unknown>): StoredRow | null;
+}
+type SQLiteDatabase = Pick<BunDatabase, "run" | "close" | "inTransaction"> & { query(sql: string): Statement };
 type DatabaseFactory = (sqlitePath: string, options: { create: boolean; strict: boolean }) => SQLiteDatabase;
 
 /** What code outside the store needs from it. */
@@ -38,7 +43,7 @@ export type TransactionMode = "read" | "write";
 export type TransactionBody<Result> = (transaction: SynchronousTransaction) => TransactionOutcome<Result>;
 
 function normalizeSql(sql: string) {
-    return sql.replace(/`/g, '"');
+    return sql.replaceAll("`", '"');
 }
 
 function isMissingTableError(error: unknown) {
@@ -130,13 +135,13 @@ class SQLiteStore {
     #exec(sql: string, params: Array<unknown> = []) {
         this.#database()
             .query(normalizeSql(sql))
-            .run(...(params as Array<SQLQueryBindings>));
+            .run(...params);
     }
 
     #query(sql: string, params: Array<unknown> = []) {
         return this.#database()
-            .query<StoredRow, Array<SQLQueryBindings>>(normalizeSql(sql))
-            .all(...(params as Array<SQLQueryBindings>));
+            .query(normalizeSql(sql))
+            .all(...params);
     }
 
     #getAll(sql: string, params: Array<unknown> = []) {
@@ -154,8 +159,8 @@ class SQLiteStore {
         try {
             return (
                 this.#database()
-                    .query<StoredRow, Array<SQLQueryBindings>>(normalizeSql(sql))
-                    .get(...(params as Array<SQLQueryBindings>)) || null
+                    .query(normalizeSql(sql))
+                    .get(...params) || null
             );
         } catch (error) {
             if (isMissingTableError(error)) {
