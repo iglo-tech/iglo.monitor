@@ -167,6 +167,27 @@ test.each(requests)("%s stores nothing while another program uses the database",
     expect(await client.request(event, structuredClone(monitor))).toMatchObject({ ok: true });
 });
 
+test("an edit with an unsavable setting is refused, and the log has the error with its stack", async () => {
+    const lines: Array<string> = [];
+    const output = (["log", "info", "warn", "error"] as const).map((method) =>
+        spyOn(console, method).mockImplementation((...parts: Array<unknown>) => {
+            lines.push(parts.map((part) => (typeof part === "string" ? part : Bun.inspect(part))).join(" "));
+        })
+    );
+    const monitor = { ...payload, id: group, accepted_statuscodes: [200] };
+    const reply = await client.request("editMonitor", monitor);
+    for (const spy of output) {
+        spy.mockRestore();
+    }
+
+    const msg = "Accepted status codes are not all strings";
+    expect(reply).toEqual({ ok: false, msg });
+    const logged = lines.join("\n");
+    expect(logged).toContain(`error: ${msg}`);
+    expect(logged).toContain("at checkJsonSettings");
+    expect(logged).not.toContain("_tag");
+});
+
 test("an edit without a selection keeps the notifications, and an empty selection removes them", async () => {
     const { notificationIDList: _selection, ...unchanged } = payload;
     expect(await client.request("editMonitor", { ...unchanged, id: group })).toMatchObject({ ok: true });

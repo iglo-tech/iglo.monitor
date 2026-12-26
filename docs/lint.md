@@ -35,6 +35,8 @@ rolls back by throwing.
 `notification.ts` and `notification-provider-registry.ts`. Code that is not rewritten yet awaits them. They are off for
 `sqlite-store.ts` too: the `Sqlite` service wraps it, and code that is not rewritten yet calls it.
 
+`iglo/no-raw-async` is also off for `src/server/assets/push-examples/`: users copy these examples into their own project.
+
 `iglo/no-process-env` has one file-wide exception: `oxlint.config.ts` turns it off for `src/server/runtime-flags.ts`. A
 comment in `http-client.ts` allows its read of the proxy variables. [Effect
 services](effect.md#config) lists every direct read of the environment with its reason.
