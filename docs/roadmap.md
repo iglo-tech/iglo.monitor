@@ -21,7 +21,8 @@ Read the north star first. Its principles (P1–P8) and decisions (D1–D18) app
 3. Every Stage 1+ item is blocked, directly or through its dependencies, by the **Stage F exit gate (#120)**. Session replay (Stage 7) additionally waits until stages 0–6 are shipped (D13).
 4. One issue per branch and PR. Put the ID in the PR title when it has one (`FND-012: ...`) and close the issue from the PR body (`Closes #112`).
 5. If an issue conflicts with the north star or `AGENTS.md`, stop and comment on the issue. Do not quietly pick one side.
-6. Follow-up work becomes a new issue in the right milestone, with its blockers set. It does not become extra code in the current PR.
+6. The Vue files are typed page by page (#632, Stage 1): a page is cleaned before a feature is added to it, not all at once and not before every small fix. #632 does not hold up other work, and #120 excepts the existing findings in `.vue` files.
+7. Follow-up work becomes a new issue in the right milestone, with its blockers set. It does not become extra code in the current PR.
 
 ## Default definition of done
 
@@ -57,6 +58,7 @@ SCOPE-001 (#192) ──► Stage 0 PRs (#97–#103) ──► FND-005 Effect run
 #79 outbox part A ──► OBS-107 issue alerts (#138) ──► OBS-208 log alerts (#164) ──► OBS-304 correlated notifications (#174)
 #77 shared sanitizer ──► OBS-104 event scrubbing (#135)
 #91 visual system and shell ──► every new screen
+#632 typed Vue files, page by page ──► the first feature that is added to that page
 #82 incidents + #93 timeline ──► OBS-302 telemetry on the incident timeline (#172)
 #92 dashboard ──► OBS-303 unified home (#173)
 #68 + FND-014 handler layer (#114) ──► #83 scoped keys and query services ──► #85 MCP server ──► every later item ships its tools (P8)

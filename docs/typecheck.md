@@ -109,6 +109,8 @@ in a listed directory, is renamed out of the listed paths, list its new path in 
 needs its line removed. Git sees a rename that also changes most of the file as a deletion and a new file, so list the
 new file yourself. A revert allowance that the ratchet accepts for a path also allows removing its line.
 
-At the Stage F exit gate (#120), clear the remaining TypeScript debt and
+At the Stage F exit gate (#120), clear the remaining debt of the `.ts` files and
 set `strict: true` in the shared `tsconfig.json` so both Bun projects enforce
-strict mode directly. Keep the suppression check in the gate.
+strict mode directly. Keep the suppression check in the gate. The ratchet stays
+for `.vue` files, whose existing errors are not part of the gate, until #632 has
+cleared them.
