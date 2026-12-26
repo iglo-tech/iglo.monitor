@@ -6,7 +6,6 @@ import { certificate, makeCertificates } from "@/../test/certificates";
 import type { CertificateMonitor } from "@/server/certificate-observer";
 import { GlobalpingMonitorType } from "@/server/monitor-types/globalping";
 import type { SeenCertificate } from "@/server/services/monitor-certificates";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 const monitor: CertificateMonitor = {
@@ -45,7 +44,7 @@ const stored = () => store.getCol("SELECT info_json FROM monitor_tls_info WHERE 
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-certificates-"));
-    store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),

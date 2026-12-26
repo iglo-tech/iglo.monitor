@@ -92,9 +92,9 @@ test.each([
 /** Runs `action` once, while the handler waits for its first write. */
 function beforeWrite(action: () => Promise<void>) {
     const { store } = handlers;
-    return spyOn(store, "transact").mockImplementationOnce(async (body, signal) => {
+    return spyOn(store, "transact").mockImplementationOnce(async (body, mode) => {
         await action();
-        return store.transact(body, signal);
+        return store.transact(body, mode);
     });
 }
 

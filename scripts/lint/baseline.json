@@ -112,8 +112,6 @@
             "src/server/check-version.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/model/heartbeat.ts",
-            "src/server/model/monitor.ts",
             "src/server/monitor-types/mqtt.ts",
             "src/server/monitor-types/mysql.ts",
             "src/server/monitor-types/rabbitmq.ts",
@@ -176,7 +174,6 @@
             "src/server/tls-cert.ts",
             "src/serviceWorker.ts",
             "src/util-frontend.ts",
-            "test/backend-test/sqlite-store.test.ts",
             "test/backend-test/startup-memory-harness.test.ts",
             "test/integration-test/auth-security/harness.ts",
             "test/integration-test/maintenance/harness.ts"
@@ -217,7 +214,6 @@
             "src/components/notifications/index.ts",
             "src/components/notifications/notification-form-schemas.ts",
             "src/server/oauth-client-credentials.ts",
-            "src/server/sqlite-model-hydration.ts",
             "test/backend-test/docker/snmp.test.ts",
             "test/e2e/specs/default-notifications.spec.ts"
         ]
@@ -228,23 +224,11 @@
     },
     "quality/no-unknown-returns": {
         "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
-        "files": [
-            "src/server/jobs.ts",
-            "src/server/sqlite-model-hydration.ts",
-            "src/server/sqlite-model.ts",
-            "src/server/sqlite-store.ts",
-            "test/backend-test/sqlite-store.test.ts",
-            "test/e2e/specs/default-notifications.spec.ts"
-        ]
+        "files": ["src/server/jobs.ts", "test/e2e/specs/default-notifications.spec.ts"]
     },
     "quality/no-unsafe-dictionary-type": {
         "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
-        "files": [
-            "src/server/sqlite-model-hydration.ts",
-            "src/server/sqlite-model.ts",
-            "test/backend-test/schema-upgrade-paths.test.ts",
-            "test/backend-test/sqlite-store.test.ts"
-        ]
+        "files": ["test/backend-test/schema-upgrade-paths.test.ts"]
     },
     "typescript/array-type": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
@@ -359,8 +343,6 @@
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
-            "src/server/model/heartbeat.ts",
-            "src/server/model/monitor.ts",
             "src/server/monitor-types/gamedig.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/grpc.ts",
@@ -411,8 +393,6 @@
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
             "src/server/kafka.ts",
-            "src/server/model/heartbeat.ts",
-            "src/server/model/monitor.ts",
             "src/server/monitor-http.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/grpc.ts",
@@ -434,7 +414,6 @@
             "src/server/server-urls.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
-            "src/server/sqlite-store.ts",
             "src/server/tls-cert.ts",
             "src/serviceWorker.ts",
             "src/stores/app.ts",
@@ -467,7 +446,6 @@
             "src/server/check-version.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/model/monitor.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/grpc.ts",
             "src/server/monitor-types/mqtt.ts",
@@ -506,7 +484,6 @@
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/runtime-registry-callsite.test.ts",
             "test/backend-test/schema.test.ts",
-            "test/backend-test/sqlite-store.test.ts",
             "test/backend-test/startup-memory-harness.test.ts",
             "test/backend-test/upgrade.test.ts",
             "test/e2e/specs/auth-security.spec.ts",
@@ -548,8 +525,6 @@
             "src/server/iglo-monitor-server.ts",
             "src/server/jobs/incremental-vacuum.ts",
             "src/server/json-query.ts",
-            "src/server/model/heartbeat.ts",
-            "src/server/model/monitor.ts",
             "src/server/monitor-http.ts",
             "src/server/monitor-types/gamedig.ts",
             "src/server/monitor-types/globalping.ts",
@@ -570,7 +545,6 @@
             "src/server/process-helper.ts",
             "src/server/server-urls.ts",
             "src/server/server.ts",
-            "src/server/socket-auth.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/time-object.ts",
             "src/server/tls-cert.ts",
@@ -596,13 +570,10 @@
             "src/mixins/appStore.ts",
             "src/modules/dayjs/plugin/timezone/index.ts",
             "src/notification-provider-metadata.ts",
-            "src/server/bun-websocket-server.ts",
             "src/server/check-version.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
             "src/server/jwt.ts",
-            "src/server/model/heartbeat.ts",
-            "src/server/model/monitor.ts",
             "src/server/monitor-http.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/mssql.ts",
@@ -636,7 +607,6 @@
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/runtime-registry-callsite.test.ts",
             "test/backend-test/schema.test.ts",
-            "test/backend-test/sqlite-store.test.ts",
             "test/backend-test/startup-memory-harness.test.ts",
             "test/backend-test/upgrade.test.ts",
             "test/e2e/specs/maintenance.spec.ts",
@@ -656,10 +626,8 @@
             "scripts/build/generate-embedded-assets.ts",
             "scripts/build/release.test.ts",
             "src/server/monitor-http.ts",
-            "src/server/sqlite-store.ts",
             "test/backend-test/public-feature-removal.test.ts",
             "test/backend-test/schema-upgrade-paths.test.ts",
-            "test/backend-test/sqlite-store.test.ts",
             "test/e2e/specs/default-notifications.spec.ts",
             "test/integration-test/upgraded-heartbeat-response.test.ts"
         ]
@@ -674,8 +642,7 @@
             "src/main.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/radius.ts",
-            "test/backend-test/monitor-provider-timeout.test.ts",
-            "test/backend-test/sqlite-store.test.ts"
+            "test/backend-test/monitor-provider-timeout.test.ts"
         ]
     },
     "unicorn/catch-error-name": {
@@ -709,8 +676,7 @@
             "src/util-frontend.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/http-client.test.ts",
-            "test/backend-test/monitors/grpc.test.ts",
-            "test/backend-test/sqlite-store.test.ts"
+            "test/backend-test/monitors/grpc.test.ts"
         ]
     },
     "unicorn/consistent-function-scoping": {
@@ -829,7 +795,6 @@
             "src/server/process-helper.ts",
             "src/server/server-urls.ts",
             "src/server/shared-helpers.ts",
-            "src/server/sqlite-store.ts",
             "src/server/tls-cert.ts",
             "test/backend-test/monitors/grpc.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
@@ -865,8 +830,6 @@
             "src/server/check-version.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/model/heartbeat.ts",
-            "src/server/model/monitor.ts",
             "src/server/monitor-types/mqtt.ts",
             "src/server/monitor-types/mysql.ts",
             "src/server/monitor-types/rabbitmq.ts",
@@ -897,7 +860,6 @@
             "src/server/monitor-http.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/oauth-client-credentials.ts",
-            "src/server/sqlite-store.ts",
             "src/server/tls-cert.ts",
             "test/backend-test/native-utils.test.ts"
         ]
@@ -906,7 +868,6 @@
         "reason": "temporary: not mechanical, because substring and slice treat negative and reversed indexes differently",
         "files": [
             "src/components/TagsManager.vue",
-            "src/server/model/monitor.ts",
             "src/server/monitor-http.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/mqtt.ts",
