@@ -1,10 +1,10 @@
-import type { AppRuntime } from "@/server/app-runtime";
+import type { ManagedRuntime } from "effect/ManagedRuntime";
 import { DataRetention } from "@/server/jobs/clear-old-data";
 import { incrementalVacuum } from "@/server/jobs/incremental-vacuum";
 import { log } from "@/server/logger";
 import { readableError } from "@/server/readable-error";
 import { cronTimezone } from "@/util/cron-timezone";
-import type { SQLiteStoreContract } from "@/server/sqlite-store";
+import type { Sqlite } from "@/server/services/sqlite";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
 
 type JobCallback = () => unknown;
@@ -44,10 +44,12 @@ class BunCron implements CronJobLike {
     }
 }
 
+type JobRuntime = Pick<ManagedRuntime<DataRetention | Sqlite, unknown>, "runPromise">;
+
 type BackgroundJob = {
     name: string;
     interval: string;
-    jobFunc: (store: SQLiteStoreContract, runtime: AppRuntime) => unknown;
+    jobFunc: (runtime: JobRuntime) => unknown;
     exclusive?: boolean;
 };
 
@@ -55,22 +57,21 @@ const jobDefinitions: BackgroundJob[] = [
     {
         name: "clear-old-data",
         interval: "14 03 * * *",
-        jobFunc: (_store, runtime) => runtime.runPromise(DataRetention.use((retention) => retention.clearOldData)),
+        jobFunc: (runtime) => runtime.runPromise(DataRetention.use((retention) => retention.clearOldData)),
         exclusive: true,
     },
     {
         name: "incremental-vacuum",
         interval: "*/5 * * * *",
-        jobFunc: incrementalVacuum,
+        jobFunc: (runtime) => runtime.runPromise(incrementalVacuum),
         exclusive: false,
     },
 ];
 
 function scheduleBackgroundJobs(
-    store: SQLiteStoreContract,
     coordinator: DatabaseMaintenanceCoordinator,
     timezone: string | undefined,
-    runtime: AppRuntime,
+    runtime: JobRuntime,
     CronClass: CronConstructor = BunCron,
     scheduledJobs: CronJobLike[] = []
 ) {
@@ -78,7 +79,7 @@ function scheduleBackgroundJobs(
         for (const job of jobDefinitions) {
             scheduledJobs.push(
                 new CronClass(job.interval, { name: job.name, timezone }, () =>
-                    coordinator[job.exclusive ? "maintain" : "run"](() => job.jobFunc(store, runtime))
+                    coordinator[job.exclusive ? "maintain" : "run"](() => job.jobFunc(runtime))
                 )
             );
         }

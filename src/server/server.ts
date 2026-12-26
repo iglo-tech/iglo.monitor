@@ -13,7 +13,7 @@ import { sleep } from "@/util/sleep";
 import { log, writeAlways } from "@/server/logger";
 import { finishReplies } from "@/server/http-replies";
 import { nodeEnv, removeOwnSettingsFromEnvironment, setEnvironmentDefaults } from "@/server/runtime-flags";
-import { createVersionChecker } from "@/server/check-version";
+import { VersionChecker } from "@/server/check-version";
 import { version } from "@/package-meta";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
@@ -141,11 +141,10 @@ const server = new IgloMonitorServer(
 const databaseMaintenance = new DatabaseMaintenanceCoordinator(appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const monitors = new MonitorLifecycleClient(appRuntime);
-const versionChecker = createVersionChecker(settings, config.pretendUpdateExists);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const backgroundJobs = new BackgroundJobs(
     () => server.getTimezone(),
-    (timezone) => scheduleBackgroundJobs(store, databaseMaintenance, timezone, appRuntime)
+    (timezone) => scheduleBackgroundJobs(databaseMaintenance, timezone, appRuntime)
 );
 server.backgroundJobs = backgroundJobs;
 
@@ -182,7 +181,7 @@ async function startServer() {
         // Public Socket API
         // ***************************
 
-        const { logInAutomatically } = authSocketHandler(socket, appRuntime, server, io, settings, versionChecker);
+        const { logInAutomatically } = authSocketHandler(socket, appRuntime, server, io, settings);
 
         // ***************************
         // Auth Only API
@@ -191,7 +190,7 @@ async function startServer() {
         twoFactorSocketHandler(socket, appRuntime, server);
         monitorSocketHandler(socket, store, appRuntime, server, dataPaths.screenshotDir);
         tagSocketHandler(socket, appRuntime, server);
-        settingsSocketHandler(socket, appRuntime, io, server, settings, versionChecker);
+        settingsSocketHandler(socket, appRuntime, io, server, settings);
         notificationSocketHandler(socket, appRuntime, io, server, server.notificationProviderRegistry);
         clearSocketHandler(socket, appRuntime, io);
 
@@ -202,7 +201,7 @@ async function startServer() {
         maintenanceSocketHandler(socket, appRuntime, io);
         apiKeySocketHandler(socket, appRuntime, io);
         remoteBrowserSocketHandler(socket, appRuntime, io, server);
-        generalSocketHandler(socket, appRuntime, server, settings, versionChecker);
+        generalSocketHandler(socket, appRuntime, server, settings);
         chartSocketHandler(socket, appRuntime);
 
         log.debug("server", "added all socket handlers");
@@ -282,7 +281,7 @@ async function startBackgroundWork(stopping: AbortSignal) {
         return;
     }
 
-    versionChecker.start();
+    await appRuntime.runPromise(VersionChecker.use(({ start }) => start));
 
     // Start cloudflared at the end if configured
     await appRuntime.runPromise(Tunnel.use(({ startAutomatically }) => startAutomatically));
@@ -321,7 +320,6 @@ const stopSteps = [
     },
     () => sleep(2000),
     async () => backgroundJobs.stop(),
-    async () => versionChecker.stop(),
     async () => {
         // Maintenance needs the services to recover, and a reply may go through the tunnel.
         const complete = await appRuntime.runPromise(
