@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -83,7 +84,9 @@ describe("auth and settings storage injection", () => {
             const jwtSecret = await first.getCell("SELECT value FROM setting WHERE `key` = ?", ["jwtSecret"]);
             expect(jwtSecret).toBe(created);
             expect(jwtSecret).toMatch(/^[A-Za-z0-9]{64}$/);
-            expect(jwt.verify(jwt.sign({ user: "admin" }, created), created)).toEqual({ user: "admin" });
+            expect(jwt.verify(jwt.sign({ user: "admin" }, created), created)).toEqual(
+                Result.succeed({ user: "admin" })
+            );
             expect(await second.getCell("SELECT value FROM setting WHERE `key` = ?", ["jwtSecret"])).toBeNull();
         } finally {
             await firstSettings.dispose();

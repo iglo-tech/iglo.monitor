@@ -134,7 +134,6 @@ src/pages/Setup.vue	8
 src/router.ts	0	nocheck
 src/server/check-version.ts	0	nocheck
 src/server/docker.ts	0	nocheck
-src/server/hash.ts	2
 src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
 src/server/jobs/incremental-vacuum.ts	0	nocheck
@@ -142,24 +141,19 @@ src/server/kafka.ts	0	nocheck
 src/server/monitor-types/gamedig.ts	0	nocheck
 src/server/monitor-types/globalping.ts	0	nocheck
 src/server/monitor-types/grpc.ts	0	nocheck
-src/server/monitor-types/mongodb.ts	0	nocheck
 src/server/monitor-types/monitor-type.ts	0	nocheck
 src/server/monitor-types/mqtt.ts	0	nocheck
 src/server/monitor-types/mssql.ts	0	nocheck
 src/server/monitor-types/mysql.ts	0	nocheck
 src/server/monitor-types/oracledb.ts	0	nocheck
-src/server/monitor-types/postgres.ts	0	nocheck
 src/server/monitor-types/rabbitmq.ts	0	nocheck
 src/server/monitor-types/real-browser-monitor-type.ts	0	nocheck
-src/server/monitor-types/redis.ts	0	nocheck
 src/server/monitor-types/smtp.ts	0	nocheck
 src/server/monitor-types/steam.ts	0	nocheck
 src/server/oauth-client-credentials.ts	11
 src/server/process-helper.ts	0	nocheck
-src/server/runtime.ts	0	nocheck
 src/server/server.ts	0	nocheck
 src/server/shared-helpers.ts	0	nocheck
-src/server/time-object.ts	0	nocheck
 src/server/tls-cert.ts	0	nocheck
 src/serviceWorker.ts	0	nocheck
 src/stores/app.ts	0	nocheck

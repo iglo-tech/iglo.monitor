@@ -1,5 +1,4 @@
 import { sendNotification } from "@/server/notification-provider-registry";
-import { checkForm } from "@/server/client-form";
 import { commandExists } from "@/server/process-helper";
 import type { NotificationInput } from "@/server/repositories/notifications";
 
@@ -20,7 +19,6 @@ interface NotificationForm {
 
 /** What is stored for the form of a client. `applyExisting` is only for this one save. */
 export function toNotificationInput(form: NotificationForm): NotificationInput {
-    checkForm(form);
     const { resendInterval = 0 } = form;
     const config = { ...form, applyExisting: false, resendInterval: normalizeResendInterval(resendInterval) };
     return { name: form.name, isDefault: form.isDefault || false, config: JSON.stringify(config) };

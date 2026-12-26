@@ -56,7 +56,7 @@ test("only the clients of the account that opens the page get the token", async 
 
 test("a stop has a limit of attempts, and a wrong password stops nothing", async () => {
     const client = await connect(admin);
-    const verify = spyOn(passwordHash, "verify").mockResolvedValue(false);
+    const verify = spyOn(passwordHash, "verify").mockReturnValue(Effect.succeed(false));
     const stop = () => client.request("cloudflared_stop", "wrong");
     const answers = await Promise.all(Array.from({ length: 31 }, stop));
     verify.mockRestore();

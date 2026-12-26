@@ -14,9 +14,9 @@ export function parseTimeObject(time: string) {
         throw new Error("parseVueDatePickerTimeFormat: Invalid Time");
     }
 
-    const result = { hours: parseInt(values[0]), minutes: parseInt(values[1]), seconds: 0 };
+    const result = { hours: Number.parseInt(values[0]), minutes: Number.parseInt(values[1]), seconds: 0 };
     if (values.length >= 3) {
-        result.seconds = parseInt(values[2]);
+        result.seconds = Number.parseInt(values[2]);
     }
     return result;
 }

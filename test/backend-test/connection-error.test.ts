@@ -1,6 +1,7 @@
 import { noCertificates } from "@/../test/certificates";
 import { snmpType, webSocketType } from "@/../test/socket-checks";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { asClass } from "@/../test/prepared-checks";
 import net from "node:net";
 import { parse } from "@tediousjs/connection-string";
 import { defaultAppConfig, unusedDataPaths } from "@/../test/app-config";
@@ -21,15 +22,15 @@ import { kafkaProducerAsync } from "@/server/kafka";
 import { checkHttpMonitor } from "@/server/monitor-http";
 import { GlobalpingMonitorType } from "@/server/monitor-types/globalping";
 import { GrpcKeywordMonitorType } from "@/server/monitor-types/grpc";
-import { MongodbMonitorType } from "@/server/monitor-types/mongodb";
+import { mongodbCheck } from "@/server/monitor-types/mongodb";
 import { MqttMonitorType } from "@/server/monitor-types/mqtt";
 import { MssqlMonitorType } from "@/server/monitor-types/mssql";
 import { MysqlMonitorType } from "@/server/monitor-types/mysql";
 import { OracleDbMonitorType } from "@/server/monitor-types/oracledb";
-import { PostgresMonitorType } from "@/server/monitor-types/postgres";
+import { postgresCheck } from "@/server/monitor-types/postgres";
 import { RabbitMqMonitorType } from "@/server/monitor-types/rabbitmq";
 import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
-import { RedisMonitorType } from "@/server/monitor-types/redis";
+import { redisCheck } from "@/server/monitor-types/redis";
 import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
 
 const SECRET = "fixtureSecret7";
@@ -160,10 +161,10 @@ const defaults = {
 };
 
 const databases: Array<[Checked, string, () => number, string]> = [
-    [new RedisMonitorType(), "redis", () => ports.redis, "failed"],
-    [new PostgresMonitorType(), "postgres", () => ports.postgres, "28P01"],
+    [asClass(redisCheck), "redis", () => ports.redis, "failed"],
+    [asClass(postgresCheck), "postgres", () => ports.postgres, "28P01"],
     [new MysqlMonitorType(), "mysql", () => ports.mysql, "ER_ACCESS_DENIED_ERROR"],
-    [new MongodbMonitorType(), "mongodb", () => 1, "ECONNREFUSED"],
+    [asClass(mongodbCheck), "mongodb", () => 1, "ECONNREFUSED"],
     [new MssqlMonitorType(), "mssql", () => 1, "config.server"],
     [new OracleDbMonitorType(), "oracle", () => 1, "NJS-"],
 ];
@@ -220,7 +221,7 @@ test.each(databases)("an address that the driver misreads is not repeated %#", a
 
 test.each([
     [new MysqlMonitorType(), "mysql://localhost:1?a@127.0.0.1:1/x", 'has an "@" after a "?"'],
-    [new MongodbMonitorType(), "mongodb://localhost:x=y", "mongodb://host:port/database, with user:password@"],
+    [asClass(mongodbCheck), "mongodb://localhost:x=y", "mongodb://host:port/database, with user:password@"],
     [new OracleDbMonitorType(), "localhost/x#y", "host:port/service, without a user name and password (NJS-515)"],
 ])("an address that cannot be read is explained %#", async (type, databaseConnectionString, text) => {
     const settings = { ...defaults, databaseConnectionString };
@@ -269,11 +270,11 @@ const split = ["#", "/", "?"].flatMap((sign) => [
 ]);
 
 test.each([
-    [new RedisMonitorType(), "redis"],
-    [new PostgresMonitorType(), "postgres"],
+    [asClass(redisCheck), "redis"],
+    [asClass(postgresCheck), "postgres"],
     [new MysqlMonitorType(), "mysql"],
-    [new MongodbMonitorType(), "mongodb"],
-    [new MongodbMonitorType(), "mongodb+srv"],
+    [asClass(mongodbCheck), "mongodb"],
+    [asClass(mongodbCheck), "mongodb+srv"],
 ])("a part of the password that the driver takes for the host is not shown %#", async (type, scheme) => {
     const outcomes = split.map(async (address) => {
         const settings = { ...defaults, timeout: 1, databaseConnectionString: scheme + address };
@@ -289,14 +290,14 @@ test.each([
 });
 
 test.each<[Checked, () => string, string]>([
-    [new PostgresMonitorType(), () => `postgres://me:p@127.0.0.1:${ports.postgres}/a@b`, "28P01"],
-    [new PostgresMonitorType(), () => `postgres://127.0.0.1:${ports.postgres}/x?user=me@b&password=p`, "28P01"],
-    [new PostgresMonitorType(), () => `postgres://me:p@127.0.0.1:${ports.postgres}/x?note=a@b`, "28P01"],
-    [new PostgresMonitorType(), () => `postgres://me:p@/x?host=/nonexistent/a@b`, "ENOENT"],
-    [new RedisMonitorType(), () => `redis://me:p@127.0.0.1:${ports.redis}?note=a@b`, "WRONGPASS"],
-    [new RedisMonitorType(), () => `redis://me:p@127.0.0.1:${ports.redis}/0#a@b`, "WRONGPASS"],
+    [asClass(postgresCheck), () => `postgres://me:p@127.0.0.1:${ports.postgres}/a@b`, "28P01"],
+    [asClass(postgresCheck), () => `postgres://127.0.0.1:${ports.postgres}/x?user=me@b&password=p`, "28P01"],
+    [asClass(postgresCheck), () => `postgres://me:p@127.0.0.1:${ports.postgres}/x?note=a@b`, "28P01"],
+    [asClass(postgresCheck), () => `postgres://me:p@/x?host=/nonexistent/a@b`, "ENOENT"],
+    [asClass(redisCheck), () => `redis://me:p@127.0.0.1:${ports.redis}?note=a@b`, "WRONGPASS"],
+    [asClass(redisCheck), () => `redis://me:p@127.0.0.1:${ports.redis}/0#a@b`, "WRONGPASS"],
     [new MysqlMonitorType(), () => `mysql://me:p@127.0.0.1:${ports.mysql}/a@b`, "ER_ACCESS_DENIED_ERROR"],
-    [new MongodbMonitorType(), () => "mongodb://me:p@127.0.0.1:1,127.0.0.1:2/a@b", "ECONNREFUSED"],
+    [asClass(mongodbCheck), () => "mongodb://me:p@127.0.0.1:1,127.0.0.1:2/a@b", "ECONNREFUSED"],
 ])("an address with an @ that the driver can read is still used %#", async (type, address, answer) => {
     const settings = { ...defaults, databaseConnectionString: address() };
     const { failure } = await outcomeOf(() => type.check(settings, {}, {}), settings);
