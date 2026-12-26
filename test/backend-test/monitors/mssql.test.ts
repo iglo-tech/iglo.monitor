@@ -59,6 +59,10 @@ describe("MssqlMonitorType with a fake server", () => {
             expect(await stopped).toMatchObject([{ status: "rejected" }]);
             expect(await eventually(isClosed)).toBe(true);
             expect(await eventually(() => openConnections() === 0)).toBe(true);
+            // The driver can still be about to start one.
+            let closed = 0;
+            pool?.config.beforeConnect?.({ close: () => void closed++ });
+            expect(closed).toBe(1);
         }
     );
 

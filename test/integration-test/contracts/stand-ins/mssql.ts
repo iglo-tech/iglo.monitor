@@ -76,6 +76,8 @@ type Options = {
     mode?: number;
     /** The query of a monitor gets no answer. A frozen server does not confirm that the client gives it up either. */
     silence?: "query" | "frozen";
+    /** Milliseconds before a login is answered. */
+    loginDelay?: number;
 };
 
 const listeners: Array<{ stop: (closeConnections?: boolean) => void }> = [];
@@ -115,6 +117,7 @@ export function startServer({
     answer = result([""], ["1"]),
     mode = encryption.notSupported,
     silence,
+    loginDelay = 0,
 }: Options = {}) {
     const received: Array<{ type: number; body: Buffer }> = [];
     const local = { hostname: "127.0.0.1", port: 0 };
@@ -132,8 +135,10 @@ export function startServer({
                     socket.write(packet(packetType.reply, done()));
                     socket.write(packet(packetType.reply, cancelled));
                 }
-            } else if (silence === undefined || isLogin || isSetup) {
-                socket.write(packet(packetType.reply, isSetup ? done() : isLogin ? login : answer));
+            } else if (isLogin) {
+                setTimeout(() => socket.write(packet(packetType.reply, login)), loginDelay);
+            } else if (silence === undefined || isSetup) {
+                socket.write(packet(packetType.reply, isSetup ? done() : answer));
             }
         }
     };

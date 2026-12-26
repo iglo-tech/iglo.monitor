@@ -29,6 +29,7 @@ import {
     stopStandIns as stopMysql,
     table as mysqlTable,
 } from "./stand-ins/mysql";
+import { stubCertificate } from "./outbound-stub";
 import { postgresStandIn } from "./stand-ins/postgres";
 import { redisStandIn } from "./stand-ins/redis";
 
@@ -137,6 +138,35 @@ test("postgres: up, and a wrong password", async () => {
     expect(refused.status).toBe(DOWN);
     expect(refused.msg).toMatchSnapshot();
     expect(await target.allClosed()).toBe(true);
+});
+
+test("redis: a certificate is checked unless the monitor ignores it", async () => {
+    using target = redisStandIn(password, undefined, true, stubCertificate);
+    const databaseConnectionString = `rediss://:${password}@127.0.0.1:${target.port}`;
+    const refused = await check({ type: "redis", databaseConnectionString });
+    expect(refused.status).toBe(DOWN);
+    expect(refused.msg).toMatch(/certificate/i);
+    expect(await check({ type: "redis", databaseConnectionString, ignoreTls: true })).toEqual({
+        status: UP,
+        msg: "PONG",
+    });
+});
+
+test("postgres: the address decides about TLS", async () => {
+    using target = postgresStandIn(password);
+    const statusWith = async (ssl: boolean) => {
+        const databaseConnectionString = `postgres://user:${password}@127.0.0.1:${target.port}/shop?ssl=${ssl}`;
+        return (await check({ type: "postgres", databaseConnectionString })).status;
+    };
+    expect(await statusWith(false)).toBe(UP);
+    // The server has no TLS.
+    expect(await statusWith(true)).toBe(DOWN);
+});
+
+test("mongodb: an answer that is not ok is down", async () => {
+    const { port } = await startMongo({ reply: { ok: 2 } });
+    const databaseConnectionString = `mongodb://127.0.0.1:${port}/shop`;
+    expect((await check({ type: "mongodb", databaseConnectionString })).status).toBe(DOWN);
 });
 
 test("redis: up, and a wrong password", async () => {
@@ -264,6 +294,14 @@ test("mysql: a check that ends at the timeout does not wait for a goodbye", asyn
     const { status, ping } = await checkBeat(client, { ...mysqlAt(address), timeout: 2 });
     expect(status).toBe(DOWN);
     expect(ping).toBeWithin(1900, 2900);
+});
+
+test("sqlserver: the query gets the time that the login has left", async () => {
+    const { address } = startMssql({ silence: "query", loginDelay: 300 });
+    const { status, msg } = await check({ ...mssqlAt(address), timeout: 2 });
+    expect(status).toBe(DOWN);
+    const [, limit] = /Request failed to complete in (\d+)ms/.exec(msg) ?? [];
+    expect(Number(limit)).toBeWithin(1, 1750);
 });
 
 test("sqlserver: a server that freezes after the login is down one second after the timeout at the latest", async () => {
