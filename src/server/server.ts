@@ -7,6 +7,7 @@
 import * as Effect from "effect/Effect";
 import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
+import { sessionOfToken } from "@/server/auth";
 import { getRuntimeInfo, isBunRuntime } from "@/server/runtime";
 import { parseArgs, redactArgs } from "@/server/args";
 import { sleep } from "@/util/sleep";
@@ -172,6 +173,7 @@ async function startServer() {
     log.debug("server", "Adding Bun.serve route handler");
 
     log.debug("server", "Adding socket handler");
+    io.sessionOf = (token) => sessionOfToken(token, server.jwtSecret);
     io.initialize = async (socket) => {
         // ***************************
         // Public Socket API

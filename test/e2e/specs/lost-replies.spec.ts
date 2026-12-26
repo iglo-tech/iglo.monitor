@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Page, WebSocketRoute } from "@playwright/test";
 import { addTag, formTags } from "../tag-helpers";
 import {
     createManualMonitor,
@@ -27,9 +27,13 @@ async function interceptConnection(page: Page) {
     const next: NextLoss = {};
     const sent: Array<string> = [];
     let release: (() => void) | undefined;
+    let current: WebSocketRoute | undefined;
+    let connections = 0;
     let losesList = false;
     await page.routeWebSocket(/./, (socket) => {
         const server = socket.connectToServer();
+        current = socket;
+        connections += 1;
         let lostID: string | undefined;
         let heldID: string | undefined;
         let withholdsList = losesList;
@@ -75,6 +79,8 @@ async function interceptConnection(page: Page) {
     });
     return {
         sent,
+        count: () => connections,
+        renew: () => current?.send(JSON.stringify({ type: "renew" })),
         lose: (lost: "request" | "reply", event: string, passing = 0) => {
             Object.assign(next, { event, lost, passing });
         },
@@ -131,6 +137,23 @@ test("a login can be repeated", async ({ page }) => {
     await expect(submit).toBeEnabled();
     await reconnect(page);
     await submit.click();
+    await expectAfterPassword(page.getByRole("link", { name: "Add New Monitor" }));
+});
+
+test("a login page that waited long renews its connection quietly and keeps its fields", async ({ page }) => {
+    await page.goto("./dashboard");
+    const username = page.getByPlaceholder("Username");
+    const password = page.getByPlaceholder("Password", { exact: true });
+    await username.fill("admin");
+    await password.fill("admin123");
+    connection.renew();
+    await expect.poll(() => connection.count()).toBe(2);
+    await page.waitForTimeout(500);
+    await expect(page.locator(".lost-connection")).toHaveCount(0);
+    await expect(page.locator(".Vue-Toastification__toast")).toHaveCount(0);
+    await expect(username).toHaveValue("admin");
+    await expect(password).toHaveValue("admin123");
+    await page.getByRole("button", { name: "Log in" }).click();
     await expectAfterPassword(page.getByRole("link", { name: "Add New Monitor" }));
 });
 
