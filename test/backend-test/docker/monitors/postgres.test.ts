@@ -11,7 +11,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
     () => {
         test("check() sets status to UP when Postgres server is reachable", async () => {
             const postgresContainer = await new PostgreSqlContainer("postgres:latest")
-                .withStartupTimeout(60000)
+                .withStartupTimeout(60_000)
                 .start();
             const postgresMonitor = asClass(postgresCheck);
             const monitor = {

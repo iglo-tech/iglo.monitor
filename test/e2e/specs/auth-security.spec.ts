@@ -16,11 +16,11 @@ function totp(uri: string | null, offset = 0) {
     const secret = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => Number.parseInt(byte, 2)));
     const counter = Math.floor(Date.now() / 30_000) + offset;
     const buffer = Buffer.alloc(8);
-    buffer.writeUInt32BE(Math.floor(counter / 0x100000000), 0);
+    buffer.writeUInt32BE(Math.floor(counter / 0x1_00_00_00_00), 0);
     buffer.writeUInt32BE(counter >>> 0, 4);
     const digest = createHmac("sha1", secret).update(buffer).digest();
-    const index = digest[digest.length - 1] & 0x0f;
-    return String((digest.readUInt32BE(index) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+    const index = digest.readUInt8(digest.length - 1) & 0x0f;
+    return String((digest.readUInt32BE(index) & 0x7f_ff_ff_ff) % 1_000_000).padStart(6, "0");
 }
 
 async function expectBootstrapModalCleanup(page: Page) {

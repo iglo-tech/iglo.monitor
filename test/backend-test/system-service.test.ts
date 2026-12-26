@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import { UP } from "@/constants";
-import * as command from "@/server/command";
 import { prepareCheck } from "@/server/monitor-types/check";
 import { systemServiceCheck } from "@/server/monitor-types/system-service";
+
+// The whole module, so that a test can replace its function.
+const command = await import("@/server/command");
 
 const check = prepareCheck(systemServiceCheck);
 const checkService = (name: string, timeout = 5) => Effect.runPromise(check({ system_service_name: name, timeout }));

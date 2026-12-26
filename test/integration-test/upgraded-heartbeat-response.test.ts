@@ -51,16 +51,15 @@ test("a failed HTTP check on an Uptime Kuma 2.0 database stores its response and
         expect((await withTimeout(alerted.promise, 15_000, "The alert was not sent")).heartbeat.status).toBe(0);
 
         const upgraded = new Database(dbPath, { readonly: true });
-        const heartbeats = upgraded.query("SELECT status, response FROM heartbeat").all() as Array<{
-            status: number;
-            response: string;
-        }>;
+        const heartbeats = upgraded
+            .query<{ status: number; response: string }, []>("SELECT status, response FROM heartbeat")
+            .all();
         upgraded.close();
         expect(heartbeats.map(({ status }) => status)).toEqual([0]);
         const response = brotliDecompressSync(Buffer.from(heartbeats[0].response, "base64")).toString();
         expect(response).toBe("synthetic failure");
     } finally {
-        target.stop(true);
-        webhook.stop(true);
+        await target.stop(true);
+        await webhook.stop(true);
     }
 }, 60_000);

@@ -279,9 +279,9 @@ async function expectProviderStop(
         const stopping = result;
         jest.advanceTimersByTime(monitor.timeout * 1000);
         jest.useRealTimers();
-        expect(await settleWithin(stopping, 2_000)).toBe(true);
+        expect(await settleWithin(stopping, 2000)).toBe(true);
         expect(await result).toBeInstanceOf(Error);
-        await settleWithin(Promise.all([...fixture.sockets].map((socket) => once(socket, "close"))), 2_000);
+        await settleWithin(Promise.all([...fixture.sockets].map((socket) => once(socket, "close"))), 2000);
         expect(fixture.sockets.size).toBe(0);
     } finally {
         jest.useRealTimers();
@@ -525,8 +525,8 @@ describe("monitor provider timeout cleanup", () => {
             const stopping = result;
             jest.advanceTimersByTime(100);
             jest.useRealTimers();
-            expect(await settleWithin(stopping, 2_000)).toBe(true);
-            expect(await settleWithin(fixture.requestCanceled.promise, 2_000)).toBe(true);
+            expect(await settleWithin(stopping, 2000)).toBe(true);
+            expect(await settleWithin(fixture.requestCanceled.promise, 2000)).toBe(true);
             expect(await result).toBeInstanceOf(Error);
         } finally {
             jest.useRealTimers();
@@ -565,7 +565,7 @@ describe("monitor provider timeout cleanup", () => {
         try {
             await requestOf(result, fixture);
             stopping = result;
-            stoppedByDeadline = await settleWithin(stopping, 1_500);
+            stoppedByDeadline = await settleWithin(stopping, 1500);
             if (!stoppedByDeadline) {
                 for (const socket of fixture.sockets) {
                     socket.destroy();

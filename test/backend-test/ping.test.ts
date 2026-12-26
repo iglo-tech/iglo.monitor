@@ -1,7 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
-import * as command from "@/server/command";
 import { pingAsync } from "@/server/ping";
+
+// The whole module, so that a test can replace its function.
+const command = await import("@/server/command");
 
 describe("Server Utilities: pingAsync", () => {
     test.each([
@@ -20,7 +22,7 @@ describe("Server Utilities: pingAsync", () => {
             expect(runCommand.mock.calls[0]?.[0]).toBe("ping");
             expect<string | undefined>(runCommand.mock.calls[0]?.[1]?.at(-1)).toBe(destination);
             if (ipv6 && process.platform === "linux") {
-                expect<readonly string[] | undefined>(runCommand.mock.calls[0]?.[1]).toContain("-6");
+                expect<ReadonlyArray<string> | undefined>(runCommand.mock.calls[0]?.[1]).toContain("-6");
             }
         } finally {
             runCommand.mockRestore();

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { Database, type SQLQueryBindings } from "bun:sqlite";
+import { Database } from "bun:sqlite";
+import type { SQLQueryBindings } from "bun:sqlite";
 import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -55,13 +56,25 @@ function snapshot(db: Database) {
     return { schema, data };
 }
 
+const isBinding = (value: unknown): value is SQLQueryBindings =>
+    value === null || ["string", "number", "bigint", "boolean"].includes(typeof value) || ArrayBuffer.isView(value);
+
+function bindingsOf(params: Array<unknown>) {
+    return params.map((param) => {
+        if (!isBinding(param)) {
+            throw new TypeError(`SQLite cannot store this: ${String(param)}`);
+        }
+        return param;
+    });
+}
+
 async function applyBaselineOnly(db: Database) {
     const statements = {
         exec: (sql: string, params: Array<unknown> = []) => {
-            db.query(sql).run(...(params as SQLQueryBindings[]));
+            db.query(sql).run(...bindingsOf(params));
         },
         getAll: (sql: string, params: Array<unknown> = []) =>
-            db.query<StoredRow, SQLQueryBindings[]>(sql).all(...(params as SQLQueryBindings[])),
+            db.query<StoredRow, Array<SQLQueryBindings>>(sql).all(...bindingsOf(params)),
     };
     const sqlite = Sqlite.layerFromStore({
         exec: async (sql, params) => statements.exec(sql, params),

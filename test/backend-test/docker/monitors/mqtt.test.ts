@@ -9,8 +9,10 @@
  * @returns {Promise<Heartbeat>} the heartbeat produced by the check
  */
 import { describe, test, expect, beforeAll, afterAll, setDefaultTimeout } from "bun:test";
-import { HiveMQContainer, type StartedHiveMQContainer } from "@testcontainers/hivemq";
-import mqtt, { type MqttClient } from "mqtt";
+import { HiveMQContainer } from "@testcontainers/hivemq";
+import type { StartedHiveMQContainer } from "@testcontainers/hivemq";
+import mqtt from "mqtt";
+import type { MqttClient } from "mqtt";
 import { mqttCheck } from "@/server/monitor-types/mqtt";
 import { asClass } from "@/../test/prepared-checks";
 import { UP, PENDING } from "@/constants";
@@ -45,10 +47,10 @@ async function testMqtt(
         mqttWebsocketPath: null, // for WebSocket connections
         interval: 20,
         timeout: 1, // controls the timeout
-        mqttSuccessMessage: mqttSuccessMessage, // for keywords
+        mqttSuccessMessage, // for keywords
         expectedValue: mqttSuccessMessage, // for json-query
-        mqttCheckType: mqttCheckType,
-        conditions: conditions, // for conditions system
+        mqttCheckType,
+        conditions, // for conditions system
     };
     const heartbeat = {
         msg: "",

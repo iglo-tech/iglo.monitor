@@ -17,10 +17,16 @@ import { makeSettings } from "@/../test/settings";
 import { testRegistry } from "@/../test/notification-registry";
 
 const store = new SQLiteStore();
-const vapidSettings = new Map();
+const vapidSettings = new Map<string, string>();
 const settingsStore = Layer.mock(SettingsStore, {
     read: (key) => Effect.sync(() => vapidSettings.get(key)),
-    set: (key, value) => Effect.sync(() => vapidSettings.set(key, value)),
+    set: (key, value) =>
+        Effect.sync(() => {
+            if (typeof value !== "string") {
+                throw new TypeError(`This is not a key: ${String(value)}`);
+            }
+            vapidSettings.set(key, value);
+        }),
 });
 const server = {
     store,

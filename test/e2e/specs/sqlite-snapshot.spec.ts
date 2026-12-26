@@ -18,7 +18,7 @@ async function startHeartbeatBarrier() {
     const { promise: dropped, resolve: drop } = Promise.withResolvers<void>();
     const { promise: arrived, resolve: arrive } = Promise.withResolvers<void>();
     const { promise: released, resolve: release } = Promise.withResolvers<void>();
-    const server = http.createServer(async (_request, response) => {
+    const answer = async (response: http.ServerResponse) => {
         arrive();
         response.on("close", () => {
             if (blocked) {
@@ -30,8 +30,11 @@ async function startHeartbeatBarrier() {
         }
         response.writeHead(200, { "Content-Type": "text/plain" });
         response.end("heartbeat released");
+    };
+    const server = http.createServer((_request, response) => void answer(response));
+    await new Promise<void>((resolve) => {
+        server.listen(0, "127.0.0.1", resolve);
     });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 
     const address = server.address();
     if (address === null || typeof address === "string") {
@@ -46,7 +49,10 @@ async function startHeartbeatBarrier() {
             release();
         },
         url: `http://127.0.0.1:${address.port}`,
-        close: () => new Promise((resolve) => server.close(resolve)),
+        close: () =>
+            new Promise<void>((resolve) => {
+                server.close(() => resolve());
+            }),
     };
 }
 
@@ -69,8 +75,14 @@ async function snapshotPhase() {
     if (!response.headers.get("content-type")?.includes("application/json")) {
         return "missing";
     }
-    return (await response.json()).phase;
+    const { phase }: { phase: string } = await response.json();
+    return phase;
 }
+
+const localDateTime = (offsetMinutes: number) => {
+    const value = new Date(Date.now() + offsetMinutes * 60_000);
+    return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+};
 
 test.describe("SQLite E2E snapshot isolation", () => {
     test.beforeEach(async () => {
@@ -99,10 +111,6 @@ test.describe("SQLite E2E snapshot isolation", () => {
             await page.locator("#name").fill("Snapshot timer maintenance");
             await page.locator("#strategy").selectOption("single");
             await selectAffectedMonitor(page, monitorName);
-            const localDateTime = (offsetMinutes: number) => {
-                const value = new Date(Date.now() + offsetMinutes * 60_000);
-                return new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-            };
             await page.locator("input[type='datetime-local']").nth(0).fill(localDateTime(5));
             await page.locator("input[type='datetime-local']").nth(1).fill(localDateTime(10));
             await page.locator("#monitor-submit-btn").click();
@@ -150,7 +158,7 @@ test.describe("SQLite E2E snapshot isolation", () => {
 
     test("serializes 100 concurrent restores without backend errors", async () => {
         const errorsBefore = readErrorLog();
-        const responses = [];
+        const responses: Array<Response> = [];
 
         for (let batch = 0; batch < 20; batch++) {
             responses.push(...(await Promise.all(Array.from({ length: 5 }, () => restoreSqliteSnapshot()))));

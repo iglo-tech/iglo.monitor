@@ -3,7 +3,8 @@
  * @returns {Promise<{container: MSSQLServerContainer, connectionString: string}>} The started container and connection string
  */
 import { describe, test, expect, beforeAll, afterAll, setDefaultTimeout } from "bun:test";
-import { MSSQLServerContainer, type StartedMSSQLServerContainer } from "@testcontainers/mssqlserver";
+import { MSSQLServerContainer } from "@testcontainers/mssqlserver";
+import type { StartedMSSQLServerContainer } from "@testcontainers/mssqlserver";
 import { asClass } from "@/../test/prepared-checks";
 import { mssqlCheck } from "@/server/monitor-types/mssql";
 import { UP, PENDING } from "@/constants";
@@ -14,7 +15,7 @@ async function createAndStartMSSQLContainer() {
     const container = await new MSSQLServerContainer("mcr.microsoft.com/mssql/server:2022-latest")
         .acceptLicense()
         // The default timeout of 30 seconds might not be enough for the container to start
-        .withStartupTimeout(60000)
+        .withStartupTimeout(60_000)
         .start();
 
     return {

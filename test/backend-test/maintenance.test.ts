@@ -70,6 +70,25 @@ function callbackOf(job: Cron | undefined) {
     return callback;
 }
 
+const schedule = (strategy: string, overrides = {}) => ({
+    title: "Window",
+    description: "",
+    active: true,
+    strategy,
+    intervalDay: 1,
+    timezoneOption: "Europe/Warsaw",
+    dateRange: [null, null],
+    timeRange: [
+        { hours: 10, minutes: 0 },
+        { hours: 11, minutes: 0 },
+    ],
+    weekdays: [],
+    daysOfMonth: [],
+    durationMinutes: 60,
+    cron: "0 10 * * *",
+    ...overrides,
+});
+
 describe("maintenance validation and timer lifecycle", () => {
     const originalClearTimeout = global.clearTimeout;
     let runtimeStore: SQLiteStore;
@@ -104,25 +123,6 @@ describe("maintenance validation and timer lifecycle", () => {
         await repositories.dispose();
         await runtimeSettings.dispose();
         await runtimeStore.close();
-    });
-
-    const schedule = (strategy: string, overrides = {}) => ({
-        title: "Window",
-        description: "",
-        active: true,
-        strategy,
-        intervalDay: 1,
-        timezoneOption: "Europe/Warsaw",
-        dateRange: [null, null],
-        timeRange: [
-            { hours: 10, minutes: 0 },
-            { hours: 11, minutes: 0 },
-        ],
-        weekdays: [],
-        daysOfMonth: [],
-        durationMinutes: 60,
-        cron: "0 10 * * *",
-        ...overrides,
     });
 
     test("rejects malformed schedules at the socket boundary", async () => {

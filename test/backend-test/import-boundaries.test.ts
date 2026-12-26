@@ -16,7 +16,7 @@ const sharedCoreHttpInputs = ["src/server/http-client.ts"];
 
 type Metafile = NonNullable<Awaited<ReturnType<typeof Bun.build>>["metafile"]>;
 
-function collectStaticInputs(metafile: Metafile, outputPath: string, visited = new Set<string>()): string[] {
+function collectStaticInputs(metafile: Metafile, outputPath: string, visited = new Set<string>()): Array<string> {
     if (visited.has(outputPath)) {
         return [];
     }
@@ -35,7 +35,7 @@ function collectStaticInputs(metafile: Metafile, outputPath: string, visited = n
     ];
 }
 
-function collectOutputInputs(metafile: Metafile, outputPath: string, visited = new Set<string>()): string[] {
+function collectOutputInputs(metafile: Metafile, outputPath: string, visited = new Set<string>()): Array<string> {
     if (visited.has(outputPath)) {
         return [];
     }

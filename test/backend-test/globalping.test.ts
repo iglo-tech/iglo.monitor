@@ -285,7 +285,7 @@ test("dns: the records are stored when they change, also if none matches", async
 test("dns: a keyword is a pattern without case, and only for the types that are searched", async () => {
     measurement = () => measured(records);
     const { written, store } = recordingStore();
-    const dns = { subtype: "dns", keyword: "^a\\d$" };
+    const dns = { subtype: "dns", keyword: String.raw`^a\d$` };
     expect(await check(dns, { server: { store } })).toMatchObject({ status: UP });
     expect(await check({ ...dns, dns_resolve_type: "CAA" }, { server: { store } })).toHaveProperty("failed");
     written.length = 0;

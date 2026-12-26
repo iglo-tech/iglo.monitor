@@ -135,7 +135,19 @@ describe("user resource storage injection", () => {
         expect(JSON.parse(configOf("30"))).toEqual({ ...mail, resendInterval: 30, applyExisting: false });
         expect(JSON.parse(configOf())).toMatchObject({ resendInterval: 0 });
 
-        for (const value of ["", " ", "bogus", NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1, null, true, [5]]) {
+        for (const value of [
+            "",
+            " ",
+            "bogus",
+            Number.NaN,
+            Infinity,
+            -1,
+            0.5,
+            Number.MAX_SAFE_INTEGER + 1,
+            null,
+            true,
+            [5],
+        ]) {
             expect(() => configOf(value)).toThrow("Resend interval must be a non-negative integer number of minutes");
         }
     });

@@ -47,7 +47,6 @@ async function createWebSocketServer(options: Options = {}) {
         port: 0,
         hostname: "127.0.0.1",
         fetch(req, bunServer) {
-            const url = new URL(req.url);
             if (options.handleProtocols) {
                 const requestedProtocols = req.headers.get("sec-websocket-protocol");
                 const protocols = requestedProtocols ? requestedProtocols.split(",").map((item) => item.trim()) : [];

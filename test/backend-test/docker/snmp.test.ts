@@ -1,7 +1,7 @@
 import { snmpType } from "@/../test/socket-checks";
 import { describe, test, expect } from "bun:test";
 import { GenericContainer } from "testcontainers";
-import { UP } from "@/constants";
+import { PENDING, UP } from "@/constants";
 
 describe("SNMPMonitorType", () => {
     test.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arch !== "x64"))(
@@ -15,7 +15,7 @@ describe("SNMPMonitorType", () => {
                 const hostIp = container.getHost();
 
                 // UDP service small wait to ensure snmpd is ready inside container
-                await new Promise((r) => setTimeout(r, 2000));
+                await Bun.sleep(2000);
 
                 const monitor = {
                     type: "snmp",
@@ -32,7 +32,7 @@ describe("SNMPMonitorType", () => {
                 };
 
                 const snmpMonitor = snmpType();
-                const heartbeat: { status?: number; msg?: string } = {};
+                const heartbeat = { status: PENDING, msg: "" };
 
                 await snmpMonitor.check(monitor, heartbeat, {});
 
@@ -51,7 +51,7 @@ describe("SNMPMonitorType", () => {
             const monitor = {
                 type: "snmp",
                 hostname: "127.0.0.1",
-                port: 65530, // Assuming no SNMP agent is running here
+                port: 65_530, // Assuming no SNMP agent is running here
                 snmpVersion: "2c",
                 radiusPassword: "public",
                 snmpOid: "1.3.6.1.2.1.1.1.0",
@@ -60,7 +60,7 @@ describe("SNMPMonitorType", () => {
             };
 
             const snmpMonitor = snmpType();
-            const heartbeat: { status?: number; msg?: string } = {};
+            const heartbeat = { status: PENDING, msg: "" };
 
             await expect(snmpMonitor.check(monitor, heartbeat, {})).rejects.toThrow(/timed? ?out|timeout/i);
         }

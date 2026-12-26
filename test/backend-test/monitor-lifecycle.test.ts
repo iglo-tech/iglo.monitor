@@ -125,22 +125,25 @@ async function createHangingTcpServer() {
             closed.resolve();
         });
     });
+    const destroySockets = () => {
+        for (const socket of sockets) {
+            socket.destroy();
+        }
+    };
     await listen(server);
     return {
         port: portOf(server),
         requestArrived: arrived.promise,
         socketClosed: closed.promise,
-        destroySockets() {
-            for (const socket of sockets) {
-                socket.destroy();
-            }
-        },
+        destroySockets,
         async close() {
-            this.destroySockets();
+            destroySockets();
             await closeServer(server);
         },
     };
 }
+
+type HangingTcpServer = Awaited<ReturnType<typeof createHangingTcpServer>>;
 
 async function createHangingUdpServer() {
     const arrived = Promise.withResolvers<{ message: Buffer; sender: dgram.RemoteInfo }>();
@@ -247,7 +250,7 @@ function startTargetServer() {
     return http.createServer((req, res) => {
         const chunks: Array<Buffer> = [];
         req.on("data", (chunk) => chunks.push(chunk));
-        req.on("end", async () => {
+        const answer = async () => {
             const body = Buffer.concat(chunks).toString();
             targetRequests.push({
                 url: req.url,
@@ -300,7 +303,8 @@ function startTargetServer() {
 
             res.writeHead(404);
             res.end("not found");
-        });
+        };
+        req.on("end", () => void answer());
     });
 }
 
@@ -319,7 +323,7 @@ function armTargetBarrier() {
 
 function startProxyServer() {
     return http.createServer((req, res) => {
-        let target;
+        let target: URL;
         try {
             target = new URL(req.url ?? "");
         } catch {
@@ -340,7 +344,7 @@ function startProxyServer() {
 
         const chunks: Array<Buffer> = [];
         req.on("data", (chunk) => chunks.push(chunk));
-        req.on("end", async () => {
+        const answer = async () => {
             const headers = new Headers(Object.entries(req.headers).map(([name, value]) => [name, String(value)]));
             headers.delete("host");
             headers.delete("proxy-connection");
@@ -354,7 +358,8 @@ function startProxyServer() {
             });
             res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
             res.end(await response.arrayBuffer());
-        });
+        };
+        req.on("end", () => void answer());
     });
 }
 
@@ -404,7 +409,7 @@ async function stopApp() {
     }
     appProcess.kill("SIGTERM");
     try {
-        await withTimeout(appProcess.exited, 6_000, "iglo.monitor did not stop after SIGTERM");
+        await withTimeout(appProcess.exited, 6000, "iglo.monitor did not stop after SIGTERM");
     } catch {
         appProcess.kill("SIGKILL");
         await appProcess.exited;
@@ -732,7 +737,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             const current = await realtime.request("getMonitor", created.monitorID);
             const rejected = await realtime.request("editMonitor", {
                 ...record(current.monitor),
-                screenshot_delay: 1_000,
+                screenshot_delay: 1000,
             });
             expect(rejected.ok).toBe(false);
             expect(rejected.msg).toBe("Screenshot delay must be less than 1000ms (0.5 × interval)");
@@ -746,7 +751,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         const timeoutError = `Timeout must be 0 or a finite number between 0.1 and ${MAX_INTERVAL_SECOND} seconds`;
         const countBefore = countMonitors();
         const invalidValues = ["", "   ", "bogus", -1, 0.001, MAX_INTERVAL_SECOND + 1, null];
-        const invalidAdds = [];
+        const invalidAdds: Array<Fields> = [];
 
         for (const timeout of invalidValues) {
             invalidAdds.push(await realtime.request("add", monitorPayload({ active: false, timeout })));
@@ -794,7 +799,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         });
 
         const before = await monitorOf(monitorID);
-        const invalidEdits = [];
+        const invalidEdits: Array<Fields> = [];
         for (const timeout of invalidValues) {
             const result = await realtime.request("editMonitor", { ...before, timeout });
             invalidEdits.push(result);
@@ -873,7 +878,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
     test("legacy malformed timeout still bounds a PostgreSQL check and monitor stop", async () => {
         const fixture = await createHangingTcpServer();
         let monitorID;
-        let pause;
+        let pause: ReturnType<typeof realtime.request> | undefined;
         try {
             const created = await realtime.request(
                 "add",
@@ -894,18 +899,18 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             expect(queryMonitorStorage(monitorID)).toMatchObject({ timeout: "bogus", timeout_type: "text" });
             await startApp();
             await login();
-            await withTimeout(fixture.requestArrived, 5_000, "legacy PostgreSQL monitor did not connect");
+            await withTimeout(fixture.requestArrived, 5000, "legacy PostgreSQL monitor did not connect");
 
             const started = performance.now();
             pause = realtime.request("pauseMonitor", monitorID);
-            const stoppedByDeadline = await Promise.race([pause.then(() => true), Bun.sleep(1_500).then(() => false)]);
+            const stoppedByDeadline = await Promise.race([pause.then(() => true), Bun.sleep(1500).then(() => false)]);
             if (!stoppedByDeadline) {
                 fixture.destroySockets();
             }
             const paused = await pause;
 
             expect(stoppedByDeadline).toBe(true);
-            expect(performance.now() - started).toBeLessThan(1_500);
+            expect(performance.now() - started).toBeLessThan(1500);
             expect(paused.ok).toBe(true);
             expect(queryMonitorStorage(monitorID)).toMatchObject({ timeout: "bogus", timeout_type: "text" });
         } finally {
@@ -1032,11 +1037,11 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         let deleted;
         try {
             expect(created.ok).toBe(true);
-            await withTimeout(barrier.arrived, 5_000, "barrier heartbeat did not start");
+            await withTimeout(barrier.arrived, 5000, "barrier heartbeat did not start");
 
             // While the target still holds its answer.
             deletion = realtime.request("deleteMonitor", created.monitorID, false);
-            deleted = await withTimeout(deletion, 2_500, "delete waited for the running check");
+            deleted = await withTimeout(deletion, 2500, "delete waited for the running check");
         } finally {
             barrier.release();
         }
@@ -1166,7 +1171,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
 
         mark = realtime.mark();
         expect((await realtime.request("pauseMonitor", monitorID)).ok).toBe(true);
-        await Bun.sleep(1_300);
+        await Bun.sleep(1300);
         expect(
             realtime.events
                 .slice(mark)
@@ -1192,7 +1197,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                         await Bun.sleep(25);
                     }
                 })(),
-                5_000,
+                5000,
                 `active monitor did not resume after reload ${restart + 1}`
             );
             expect(proxyRequests.length).toBeGreaterThan(requestsBeforeReload.assigned);
@@ -1214,7 +1219,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
 
         expect((await realtime.request("deleteMonitor", monitorID, false)).ok).toBe(true);
         const requestsAfterDelete = targetRequests.length;
-        await Bun.sleep(1_300);
+        await Bun.sleep(1300);
         expect(targetRequests.length).toBe(requestsAfterDelete);
         expect((await realtime.request("getMonitor", monitorID)).ok).toBe(false);
     }, 60_000);
@@ -1275,7 +1280,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             expect(response.msg).toMatch(/proxy host/i);
         }
 
-        for (const port of [null, "8080", 0, -1, 1.5, 65536]) {
+        for (const port of [null, "8080", 0, -1, 1.5, 65_536]) {
             const response = await realtime.request(
                 "addProxy",
                 { protocol: "http", host: "proxy.example", port, auth: false, active: true },
@@ -1634,7 +1639,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             expect(chromeTest.ok, JSON.stringify(chromeTest)).toBe(true);
 
             let monitorID;
-            let barrier;
+            let barrier: ReturnType<typeof armTargetBarrier> | null = null;
             try {
                 const mark = realtime.mark();
                 const created = await realtime.request(
@@ -1652,7 +1657,9 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 monitorID = created.monitorID;
                 await realtime
                     .waitFor("heartbeat", heartbeatFor(monitorID, 1), mark, 20_000)
-                    .catch((error: unknown) => Promise.reject(new Error(`${String(error)}\n${appLogs.join("")}`)));
+                    .catch((error: unknown) => {
+                        throw new Error(`${String(error)}\n${appLogs.join("")}`);
+                    });
 
                 const configuredBrowserPIDs = descendantProcesses(appPID())
                     .filter((process) => process.command.includes("playwright_chromiumdev_profile"))
@@ -1706,12 +1713,12 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                     (
                         await withTimeout(
                             realtime.request("pauseMonitor", monitorID),
-                            2_000,
+                            2000,
                             "real-browser pause did not cancel active navigation"
                         )
                     ).ok
                 ).toBe(true);
-                expect(performance.now() - pauseStarted).toBeLessThan(2_000);
+                expect(performance.now() - pauseStarted).toBeLessThan(2000);
                 barrier.release();
                 barrier = null;
                 targetBarrier = null;
@@ -1746,7 +1753,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                             await Bun.sleep(25);
                         }
                     })(),
-                    5_000,
+                    5000,
                     "Chromium processes survived iglo.monitor shutdown"
                 );
             } finally {
@@ -1856,7 +1863,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         afterAll(() => restartApp(""), 40_000);
 
         test("remote-browser test callback waits for its pending WebSocket to close", async () => {
-            let fixture;
+            let fixture: HangingTcpServer | undefined;
             try {
                 fixture = await createHangingTcpServer();
                 const testing = realtime.request("testRemoteBrowser", {
@@ -1869,15 +1876,15 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
 
                 expect(opened, JSON.stringify(result)).toBe(true);
                 expect(result.ok).toBe(false);
-                await withTimeout(fixture.socketClosed, 1_000, "remote-browser test left its WebSocket open");
+                await withTimeout(fixture.socketClosed, 1000, "remote-browser test left its WebSocket open");
             } finally {
                 await fixture?.close();
             }
         }, 15_000);
 
         test("remote-browser edit and delete callbacks retire their pending WebSockets", async () => {
-            let firstFixture;
-            let secondFixture;
+            let firstFixture: HangingTcpServer | undefined;
+            let secondFixture: HangingTcpServer | undefined;
             let monitorID;
             let remoteBrowserID;
             try {
@@ -1910,7 +1917,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 monitorID = created.monitorID;
                 await withTimeout(
                     firstFixture.requestArrived,
-                    5_000,
+                    5000,
                     "remote-browser monitor did not start its first connection"
                 );
 
@@ -1924,7 +1931,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 );
                 expect(edited.ok).toBe(true);
                 // The reply and the close arrive on different sockets, so their order here is not fixed.
-                await withTimeout(firstFixture.socketClosed, 1_000, "remote-browser edit left its WebSocket open");
+                await withTimeout(firstFixture.socketClosed, 1000, "remote-browser edit left its WebSocket open");
                 await withTimeout(
                     secondFixture.requestArrived,
                     10_000,
@@ -1940,7 +1947,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 expect(released.ok).toBe(true);
                 expect((await realtime.request("deleteRemoteBrowser", remoteBrowserID)).ok).toBe(true);
                 remoteBrowserID = null;
-                await withTimeout(secondFixture.socketClosed, 1_000, "remote-browser delete left its WebSocket open");
+                await withTimeout(secondFixture.socketClosed, 1000, "remote-browser delete left its WebSocket open");
                 expect((await monitorOf(monitorID)).remote_browser).toBeNull();
             } finally {
                 if (monitorID && appRuns()) {

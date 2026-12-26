@@ -33,7 +33,7 @@ function fixtureRepository() {
     const localNames = localGitEnv.stdout.toString().trim().split("\n");
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !localNames.includes(name)));
     const write = (path: string, value: string) => writeFileSync(join(cwd, path), value);
-    const git = (...args: string[]) => {
+    const git = (...args: Array<string>) => {
         const result = Bun.spawnSync(["git", ...args], { cwd, env });
         if (result.exitCode !== 0) {
             throw new Error(result.stderr.toString());
@@ -51,7 +51,7 @@ function fixtureRepository() {
         TYPECHECK_MAIN_BEFORE: mainBefore,
     });
     /** Runs the ratchet as `bun run typecheck:ratchet` does. Each start loads TypeScript and the Vue compiler. */
-    const checkFromCommandLine = (...args: string[]) => {
+    const checkFromCommandLine = (...args: Array<string>) => {
         const script = resolve(import.meta.dir, "../../scripts/typecheck/ratchet.ts");
         const { exitCode, stderr } = Bun.spawnSync([process.execPath, script, ...args], { cwd, env: ciEnv("") });
         return { exitCode, stderr: stderr.toString() };

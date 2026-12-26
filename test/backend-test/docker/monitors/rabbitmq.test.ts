@@ -21,7 +21,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
 
     beforeAll(async () => {
         container = await new RabbitMQContainer().withStartupTimeout(90_000).start();
-        node = `http://${container.getHost()}:${container.getMappedPort(15672)}`;
+        node = `http://${container.getHost()}:${container.getMappedPort(15_672)}`;
     });
 
     afterAll(async () => {

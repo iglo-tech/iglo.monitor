@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-    assertFrontendEntryAssets,
-    getFrontendEntryAssets,
-    type ViteManifest,
-} from "../../scripts/build/frontend-entry-assets.js";
+import { assertFrontendEntryAssets, getFrontendEntryAssets } from "../../scripts/build/frontend-entry-assets.js";
+import type { ViteManifest } from "../../scripts/build/frontend-entry-assets.js";
 
 const manifest: ViteManifest = {
     "entry.html": {

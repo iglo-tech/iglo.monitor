@@ -93,11 +93,11 @@ function requireError(error: unknown) {
 
 /** The error of work that has to fail. */
 async function errorOf(work: Promise<void>) {
-    const error: unknown = await work.then(
+    const outcome: unknown = await work.then(
         () => null,
-        (caught: unknown) => caught
+        (error: unknown) => error
     );
-    return requireError(error);
+    return requireError(outcome);
 }
 
 function messagesOf({ cause }: Error) {

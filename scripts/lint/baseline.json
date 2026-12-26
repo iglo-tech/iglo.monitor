@@ -1,7 +1,7 @@
 {
     "@nkzw/no-instanceof": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": ["scripts/benchmark/aot.ts", "test/backend-test/domain.test.ts"]
+        "files": ["scripts/benchmark/aot.ts"]
     },
     "eqeqeq": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
@@ -26,21 +26,7 @@
     },
     "import/consistent-type-specifier-style": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
-        "files": [
-            "scripts/build/generate-embedded-assets.ts",
-            "test/backend-test/docker/monitors/mqtt.test.ts",
-            "test/backend-test/docker/monitors/mssql.test.ts",
-            "test/backend-test/docker/monitors/mysql.test.ts",
-            "test/backend-test/docker/monitors/oracledb.test.ts",
-            "test/backend-test/frontend-entry-assets.test.ts",
-            "test/backend-test/public-feature-removal.test.ts",
-            "test/e2e/specs/default-notifications.spec.ts",
-            "test/e2e/specs/monitor-details.spec.ts"
-        ]
-    },
-    "import/no-namespace": {
-        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
-        "files": ["test/backend-test/ping.test.ts", "test/backend-test/system-service.test.ts"]
+        "files": ["scripts/build/generate-embedded-assets.ts"]
     },
     "no-console": {
         "reason": "temporary: server and UI code still logs straight to the console instead of the logger",
@@ -62,10 +48,7 @@
         "files": [
             "scripts/benchmark/startup-memory.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "test/backend-test/docker/snmp.test.ts",
-            "test/backend-test/http-client.test.ts",
-            "test/backend-test/monitors/tcp.test.ts",
-            "test/e2e/specs/sqlite-snapshot.spec.ts"
+            "test/backend-test/http-client.test.ts"
         ]
     },
     "no-unused-expressions": {
@@ -74,7 +57,7 @@
     },
     "no-unused-vars": {
         "reason": "temporary: unused parameters and catch bindings in files the rewrites replace",
-        "files": ["src/server/iglo-monitor-server.ts", "test/backend-test/monitors/websocket.test.ts"]
+        "files": ["src/server/iglo-monitor-server.ts"]
     },
     "no-useless-assignment": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
@@ -82,13 +65,7 @@
     },
     "object-shorthand": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
-        "files": [
-            "src/components/PingChart.vue",
-            "src/components/TagsManager.vue",
-            "src/server/tls-cert.ts",
-            "test/backend-test/docker/monitors/mqtt.test.ts",
-            "test/backend-test/monitors/tcp.test.ts"
-        ]
+        "files": ["src/components/PingChart.vue", "src/components/TagsManager.vue", "src/server/tls-cert.ts"]
     },
     "prefer-arrow-callback": {
         "reason": "temporary: not mechanical, because an arrow function changes this and arguments",
@@ -135,11 +112,7 @@
     },
     "quality/no-known-value-widening": {
         "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
-        "files": [
-            "src/server/oauth-client-credentials.ts",
-            "test/backend-test/docker/snmp.test.ts",
-            "test/e2e/specs/default-notifications.spec.ts"
-        ]
+        "files": ["src/server/oauth-client-credentials.ts"]
     },
     "quality/no-reflect-get": {
         "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
@@ -147,11 +120,7 @@
     },
     "quality/no-unknown-returns": {
         "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
-        "files": ["src/server/jobs.ts", "test/e2e/specs/default-notifications.spec.ts"]
-    },
-    "quality/no-unsafe-dictionary-type": {
-        "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
-        "files": ["test/backend-test/schema-upgrade-paths.test.ts"]
+        "files": ["src/server/jobs.ts"]
     },
     "typescript/array-type": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
@@ -164,13 +133,7 @@
             "scripts/typecheck/ratchet.ts",
             "src/server/jobs.ts",
             "src/server/monitor-http.ts",
-            "src/server/monitor-runtime-registry.ts",
-            "test/backend-test/import-boundaries.test.ts",
-            "test/backend-test/ping.test.ts",
-            "test/backend-test/public-feature-removal.test.ts",
-            "test/backend-test/typecheck-ratchet.test.ts",
-            "test/e2e/specs/default-notifications.spec.ts",
-            "test/e2e/specs/monitor-details.spec.ts"
+            "src/server/monitor-runtime-registry.ts"
         ]
     },
     "typescript/await-thenable": {
@@ -185,8 +148,7 @@
             "scripts/dev/simple-mqtt-server.ts",
             "src/server/assets/push-examples/javascript-fetch/index.ts",
             "src/server/assets/push-examples/typescript-fetch/index.ts",
-            "test/backend-test/real-browser-monitor-lifecycle.test.ts",
-            "test/integration-test/upgraded-heartbeat-response.test.ts"
+            "test/backend-test/real-browser-monitor-lifecycle.test.ts"
         ]
     },
     "typescript/no-misused-promises": {
@@ -195,9 +157,7 @@
             "src/server/assets/push-examples/javascript-fetch/index.ts",
             "src/server/assets/push-examples/typescript-fetch/index.ts",
             "src/server/monitor-runtime-registry.ts",
-            "test/backend-test/http-client.test.ts",
-            "test/backend-test/monitor-lifecycle.test.ts",
-            "test/e2e/specs/sqlite-snapshot.spec.ts"
+            "test/backend-test/http-client.test.ts"
         ]
     },
     "typescript/no-unsafe-argument": {
@@ -246,11 +206,9 @@
             "src/server/tls-cert.ts",
             "test/backend-test/composition-root.test.ts",
             "test/backend-test/http-client.test.ts",
-            "test/backend-test/monitor-lifecycle.test.ts",
             "test/backend-test/monitor-runtime-loading.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
-            "test/backend-test/runtime-registry-callsite.test.ts",
-            "test/e2e/specs/sqlite-snapshot.spec.ts"
+            "test/backend-test/runtime-registry-callsite.test.ts"
         ]
     },
     "typescript/no-unsafe-member-access": {
@@ -275,13 +233,10 @@
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/tls-cert.ts",
-            "test/backend-test/compiled-loader-smoke.ts",
             "test/backend-test/http-client.test.ts",
-            "test/backend-test/monitor-lifecycle.test.ts",
             "test/backend-test/monitor-runtime-loading.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
-            "test/backend-test/runtime-registry-callsite.test.ts",
-            "test/e2e/specs/sqlite-snapshot.spec.ts"
+            "test/backend-test/runtime-registry-callsite.test.ts"
         ]
     },
     "typescript/no-unsafe-type-assertion": {
@@ -290,16 +245,8 @@
             "scripts/build/build-binary.ts",
             "scripts/build/generate-embedded-assets.ts",
             "scripts/build/release.test.ts",
-            "src/server/monitor-http.ts",
-            "test/backend-test/public-feature-removal.test.ts",
-            "test/backend-test/schema-upgrade-paths.test.ts",
-            "test/e2e/specs/default-notifications.spec.ts",
-            "test/integration-test/upgraded-heartbeat-response.test.ts"
+            "src/server/monitor-http.ts"
         ]
-    },
-    "typescript/require-array-sort-compare": {
-        "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": ["test/backend-test/check-translations.test.ts"]
     },
     "typescript/use-unknown-in-catch-callback-variable": {
         "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
@@ -323,19 +270,12 @@
             "src/server/monitor-http.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/server.ts",
-            "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/http-client.test.ts"
         ]
     },
     "unicorn/consistent-function-scoping": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
-        "files": [
-            "src/components/TagsManager.vue",
-            "src/pages/EditMaintenance.vue",
-            "test/backend-test/maintenance.test.ts",
-            "test/backend-test/monitors/tcp.test.ts",
-            "test/e2e/specs/sqlite-snapshot.spec.ts"
-        ]
+        "files": ["src/components/TagsManager.vue", "src/pages/EditMaintenance.vue"]
     },
     "unicorn/no-hex-escape": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
@@ -355,10 +295,6 @@
             "src/components/notifications/Webhook.vue"
         ]
     },
-    "unicorn/no-useless-promise-resolve-reject": {
-        "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
-        "files": ["test/backend-test/monitor-lifecycle.test.ts"]
-    },
     "unicorn/numeric-separators-style": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
         "files": [
@@ -373,16 +309,7 @@
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/proxy-validation.ts",
             "src/server/tls-cert.ts",
-            "test/backend-test/docker/monitors/mssql.test.ts",
-            "test/backend-test/docker/monitors/mysql.test.ts",
-            "test/backend-test/docker/monitors/postgres.test.ts",
-            "test/backend-test/docker/monitors/rabbitmq.test.ts",
-            "test/backend-test/docker/snmp.test.ts",
-            "test/backend-test/monitor-lifecycle.test.ts",
-            "test/backend-test/monitor-provider-timeout.test.ts",
-            "test/backend-test/real-browser-monitor-lifecycle.test.ts",
-            "test/e2e/specs/auth-security.spec.ts",
-            "test/e2e/specs/monitor-form.spec.ts"
+            "test/backend-test/real-browser-monitor-lifecycle.test.ts"
         ]
     },
     "unicorn/prefer-array-some": {
@@ -400,8 +327,7 @@
             "src/components/HeartbeatBar.vue",
             "src/components/notifications/Bale.vue",
             "src/components/notifications/Telegram.vue",
-            "src/pages/Settings.vue",
-            "test/e2e/specs/auth-security.spec.ts"
+            "src/pages/Settings.vue"
         ]
     },
     "unicorn/prefer-node-protocol": {
@@ -418,9 +344,7 @@
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/process-helper.ts",
             "src/server/shared-helpers.ts",
-            "src/server/tls-cert.ts",
-            "test/backend-test/monitors/tcp.test.ts",
-            "test/prepare-test-server.ts"
+            "src/server/tls-cert.ts"
         ]
     },
     "unicorn/prefer-number-properties": {
@@ -431,8 +355,7 @@
             "src/components/MonitorListItem.vue",
             "src/components/PingChart.vue",
             "src/components/settings/Notifications.vue",
-            "src/pages/EditMaintenance.vue",
-            "test/backend-test/user-resources-injection.test.ts"
+            "src/pages/EditMaintenance.vue"
         ]
     },
     "unicorn/prefer-optional-catch-binding": {
@@ -456,8 +379,6 @@
         "files": [
             "scripts/benchmark/aot.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "test/backend-test/globalping.test.ts",
-            "test/backend-test/monitors/steam.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts"
         ]
     },

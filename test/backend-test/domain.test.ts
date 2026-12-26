@@ -48,7 +48,7 @@ const recordedTypes = async (count: number) => {
 };
 
 const answerFromRecords = async (input: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : input);
+    const url = new URL(typeof input === "object" && "url" in input ? input.url : input);
     if (url.hostname === "127.0.0.1") {
         return realFetch(input, init);
     }

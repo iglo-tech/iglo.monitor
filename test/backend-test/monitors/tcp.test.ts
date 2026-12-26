@@ -2,65 +2,66 @@ import { noCertificates } from "@/../test/certificates";
 import { describe, test, expect } from "bun:test";
 import { portType } from "@/../test/socket-checks";
 import { UP, PENDING } from "@/constants";
-import net from "net";
+import net from "node:net";
 import { parseTlsAlertNumber, getTlsAlertName } from "@/server/monitor-types/tcp";
 
 const isPublicNetworkTestsEnabled = (value: string | undefined) => value === "1";
 const publicNetworkTest = isPublicNetworkTestsEnabled(process.env.IGLO_MONITOR_PUBLIC_NETWORK_TESTS) ? test : test.skip;
 
-describe("TCP Monitor", () => {
-    /**
-     * Retries a test function with exponential backoff for external service reliability
-     */
-    async function retryExternalService(
-        testFn: () => Promise<void>,
-        heartbeat: { msg: string; status: number },
-        maxAttempts = 5
-    ) {
-        let lastError: unknown;
-        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-            try {
-                await testFn();
-                return; // Success, exit retry loop
-            } catch (error) {
-                lastError = error;
-                // Reset heartbeat for next attempt
-                heartbeat.msg = "";
-                heartbeat.status = PENDING;
-                // Wait a bit before retrying with exponential backoff
-                if (attempt < maxAttempts) {
-                    await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** (attempt - 1)));
-                }
+/**
+ * Retries a test function with exponential backoff for external service reliability
+ */
+async function retryExternalService(
+    testFn: () => Promise<void>,
+    heartbeat: { msg: string; status: number },
+    maxAttempts = 5
+) {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+            await testFn();
+            return; // Success, exit retry loop
+        } catch (error) {
+            lastError = error;
+            // Reset heartbeat for next attempt
+            heartbeat.msg = "";
+            heartbeat.status = PENDING;
+            // Wait a bit before retrying with exponential backoff
+            if (attempt < maxAttempts) {
+                await Bun.sleep(500 * 2 ** (attempt - 1));
             }
         }
-        // If all retries failed, throw the last error
-        throw lastError;
     }
-    /**
-     * Creates a TCP server on an ephemeral loopback port
-     */
-    async function createTCPServer() {
-        return new Promise<net.Server>((resolve, reject) => {
-            const server = net.createServer();
+    // If all retries failed, throw the last error
+    throw lastError;
+}
 
-            server.listen({ host: "127.0.0.1", port: 0 }, () => {
-                resolve(server);
-            });
+/**
+ * Creates a TCP server on an ephemeral loopback port
+ */
+async function createTCPServer() {
+    return new Promise<net.Server>((resolve, reject) => {
+        const server = net.createServer();
 
-            server.on("error", (err) => {
-                reject(err);
-            });
+        server.listen({ host: "127.0.0.1", port: 0 }, () => {
+            resolve(server);
         });
-    }
 
-    function portOf(server: net.Server) {
-        const address = server.address();
-        if (address === null || typeof address === "string") {
-            throw new TypeError("The server has no port");
-        }
-        return address.port;
-    }
+        server.on("error", (err) => {
+            reject(err);
+        });
+    });
+}
 
+function portOf(server: net.Server) {
+    const address = server.address();
+    if (address === null || typeof address === "string") {
+        throw new TypeError("The server has no port");
+    }
+    return address.port;
+}
+
+describe("TCP Monitor", () => {
     test("public network gate enables only the exact value 1", () => {
         expect([undefined, "0", "false", "1"].map(isPublicNetworkTestsEnabled)).toEqual([false, false, false, true]);
     });
@@ -74,7 +75,7 @@ describe("TCP Monitor", () => {
 
             const monitor = {
                 hostname: "127.0.0.1",
-                port: port,
+                port,
                 isEnabledExpiryNotification: () => false,
             };
 
@@ -87,7 +88,9 @@ describe("TCP Monitor", () => {
 
             expect(heartbeat.status).toBe(UP);
         } finally {
-            await new Promise((resolve) => server.close(resolve));
+            await new Promise<void>((resolve) => {
+                server.close(() => resolve());
+            });
         }
     });
 

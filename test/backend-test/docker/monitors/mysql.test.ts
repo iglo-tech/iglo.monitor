@@ -3,7 +3,8 @@
  * @returns {Promise<{container: MySqlContainer, connectionString: string}>} The started container and connection string
  */
 import { describe, test, expect, beforeAll, afterAll, setDefaultTimeout } from "bun:test";
-import { MySqlContainer, type StartedMySqlContainer } from "@testcontainers/mysql";
+import { MySqlContainer } from "@testcontainers/mysql";
+import type { StartedMySqlContainer } from "@testcontainers/mysql";
 import { asClass } from "@/../test/prepared-checks";
 import { mysqlCheck } from "@/server/monitor-types/mysql";
 import { UP, PENDING } from "@/constants";
@@ -11,7 +12,7 @@ import { UP, PENDING } from "@/constants";
 setDefaultTimeout(120_000);
 
 async function createAndStartMySQLContainer() {
-    const container = await new MySqlContainer("mysql:8.0").withStartupTimeout(120000).start();
+    const container = await new MySqlContainer("mysql:8.0").withStartupTimeout(120_000).start();
 
     const connectionString = `mysql://${container.getUsername()}:${container.getUserPassword()}@${container.getHost()}:${container.getPort()}/${container.getDatabase()}?allowPublicKeyRetrieval=true`;
 

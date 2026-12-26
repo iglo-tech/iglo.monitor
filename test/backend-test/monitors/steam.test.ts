@@ -47,7 +47,7 @@ describe("Steam", () => {
         expect(lookup).toHaveBeenCalledWith("server.example.com", { all: true });
         const [url, options] = request.mock.lastCall ?? [];
         expect(url).toBe("https://api.steampowered.com/IGameServersService/GetServerList/v1/");
-        expect(options?.params).toEqual({ filter: "addr\\203.0.113.30:27015", key: "test-steam-api-key" });
+        expect(options?.params).toEqual({ filter: String.raw`addr\203.0.113.30:27015`, key: "test-steam-api-key" });
         expect(options?.timeout).toBeWithin(29_000, 30_001);
         const [host, limits] = ping.mock.lastCall ?? [];
         expect(host).toBe("server.example.com");
@@ -82,7 +82,7 @@ describe("Steam", () => {
     test("prefers an IPv4 address", async () => {
         resolveTo({ address: "2001:db8::20", family: 6 }, { address: "203.0.113.20", family: 4 });
         await steam.check(monitor);
-        expect(sentFilter()).toHaveProperty("filter", "addr\\203.0.113.20:27015");
+        expect(sentFilter()).toHaveProperty("filter", String.raw`addr\203.0.113.20:27015`);
     });
 
     test("fails without a key, before it looks up the host", async () => {

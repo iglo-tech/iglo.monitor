@@ -101,11 +101,14 @@ describe.each(Object.entries(startingSchemas))("Starting from %s", (_name, { ver
 
     test.each(Object.keys(tables))("stores a value in every mapped column of %s", async (table) => {
         await store.exec("PRAGMA foreign_keys = OFF");
-        const columns = (await store.getAll(`PRAGMA table_info("${table}")`)) as Array<ColumnInfo>;
+        const columns = (await store.getAll(`PRAGMA table_info("${table}")`)).map(({ name, type }): ColumnInfo => ({
+            name: String(name),
+            type: String(type),
+        }));
         const mapped = tables[table].filter((column) => column !== "id");
 
         for (const offset of [0, 1]) {
-            const expected: Record<string, unknown> = {};
+            const expected: Record<string, ReturnType<typeof sampleValue>> = {};
             for (const [position, name] of mapped.entries()) {
                 const column = columns.find((candidate) => candidate.name === name) as ColumnInfo;
                 expected[name] = sampleValue(table, column, position + offset);

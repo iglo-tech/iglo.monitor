@@ -1,4 +1,5 @@
-import { expect, test, type BrowserContext, type Page, type WebSocketRoute } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 
@@ -9,7 +10,7 @@ const defaultName = "Default alerts";
 const optionalName = "Optional alerts";
 const otherName = "Other account alerts";
 
-async function addNotification(page: Page, name: string, ...switches: string[]) {
+async function addNotification(page: Page, name: string, ...switches: Array<string>) {
     const modal = page.locator(".modal").filter({ has: page.locator("#notification-type") });
 
     await page.getByRole("button", { name: "Set Up Notification" }).click();
@@ -26,7 +27,7 @@ async function addNotification(page: Page, name: string, ...switches: string[]) 
     await expect(page.locator(".notification-list li").filter({ hasText: name })).toBeVisible();
 }
 
-function storedNames(sql: string, monitorName: string): string[] {
+function storedNames(sql: string, monitorName: string): Array<string> {
     const script = [
         'import { Database } from "bun:sqlite";',
         "const db = new Database(process.argv[1]);",
@@ -39,7 +40,8 @@ function storedNames(sql: string, monitorName: string): string[] {
         encoding: "utf8",
     });
     expect(result.status, result.stderr).toBe(0);
-    return JSON.parse(result.stdout) as string[];
+    const names: Array<string> = JSON.parse(result.stdout);
+    return names;
 }
 
 const storedNotifications = (monitorName: string) =>
@@ -147,13 +149,13 @@ async function openNewForm(page: Page, form: string) {
     await expect(page.getByLabel(defaultName)).toBeChecked();
 }
 
-const routes: Record<string, (page: Page) => Promise<unknown>> = {
+const routes = {
     "in-app navigation": openAddFormInApp,
-    reload: async (page) => {
+    reload: async (page: Page) => {
         await openAddFormInApp(page);
         await page.reload();
     },
-    "direct URL": (page) => page.goto("./add"),
+    "direct URL": (page: Page) => page.goto("./add"),
 };
 
 test.describe("Default notifications on new monitors", () => {
