@@ -1,6 +1,9 @@
 import { noCertificates } from "@/../test/certificates";
 import { snmpType, webSocketType } from "@/../test/socket-checks";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import * as Effect from "effect/Effect";
+import { globalpingCheck, globalpingMonitor } from "@/../test/globalping-check";
+import type { GlobalpingValues } from "@/../test/globalping-check";
 import { grpcTarget } from "@/../test/grpc-target";
 import { asClass } from "@/../test/prepared-checks";
 import net from "node:net";
@@ -20,7 +23,6 @@ import {
 import { DockerHost } from "@/server/docker";
 import { request } from "@/server/http-client";
 import { checkHttpMonitor } from "@/server/monitor-http";
-import { GlobalpingMonitorType } from "@/server/monitor-types/globalping";
 import { grpcKeywordCheck } from "@/server/monitor-types/grpc";
 import { kafkaProducerCheck } from "@/server/monitor-types/kafka-producer";
 import { mongodbCheck } from "@/server/monitor-types/mongodb";
@@ -321,7 +323,13 @@ test.each([
 
 const proto = 'syntax="proto3"; service S { rpc A (Q) returns (Q); } message Q { string a = 1; }';
 const grpc = { grpcProtobuf: proto, grpcServiceName: "S", grpcMethod: "a" };
-const globalping = new GlobalpingMonitorType({}, { get: () => Promise.resolve(null) }, "test");
+/** Fails with what was thrown. */
+const unwrap = async (check: Effect.Effect<unknown, { readonly cause: unknown }>) => {
+    await Effect.runPromise(Effect.mapError(check, ({ cause }) => cause));
+};
+const globalping = {
+    check: (monitor: GlobalpingValues) => unwrap(globalpingCheck()(globalpingMonitor(monitor))),
+};
 const addresses: Array<[Checked, () => Settings & Record<string, string | number>, string]> = [
     [asClass(mqttCheck), () => ({ hostname: `mqtt://me:${SECRET}@h h`, port: 1, mqttPassword: SECRET }), ""],
     [asClass(mqttCheck), () => ({ hostname: "127.0.0.1", port: 1, mqttPassword: SECRET }), "ECONNREFUSED"],
@@ -378,7 +386,7 @@ const testKafka = async (broker: string) => {
     });
 };
 const testOAuth = async (address: string, method: string) => {
-    await getOAuthClientCredentialsToken(address, "id", SECRET, "s", "a", method, 2000);
+    await unwrap(getOAuthClientCredentialsToken(address, "id", SECRET, "s", "a", method, 2000));
 };
 const testHeader = async (name: string, value: string) => {
     await request({ url: "http://127.0.0.1:1", headers: { [name]: value } });

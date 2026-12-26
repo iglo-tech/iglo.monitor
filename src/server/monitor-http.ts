@@ -1,18 +1,20 @@
+import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import { checkedText, CheckError, checkError, Excerpt } from "@/server/connection-error";
 import { parseJsonSetting } from "@/server/json-setting";
 import dayjs from "dayjs";
 import httpClient from "@/server/http-client";
 import { checkStatusCode, encodeBase64 } from "@/server/http-utils";
 import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
+import type { OAuthAccessToken } from "@/server/oauth-client-credentials";
 import { describeProxyFailure, openProxyTunnel } from "@/server/proxy-tunnel";
 import { buildProxyFetchOption, resolveCoreHttpProxy } from "@/server/proxy-validation";
 import { observeUntil } from "@/server/certificate-observer";
 import type { CertificateObserver } from "@/server/certificate-observer";
+import type { CheckFailed } from "@/server/monitor-types/check";
 import type { AppConfigValues } from "@/server/services/app-config";
 import { log } from "@/server/logger";
 import { UP } from "@/constants";
-
-type OAuthAccessToken = Awaited<ReturnType<typeof getOAuthClientCredentialsToken>>;
 
 type ProxyStore = Parameters<typeof resolveCoreHttpProxy>[0];
 
@@ -166,21 +168,32 @@ async function readCertificate(monitor: HttpMonitor, { hostname, port }: URL, de
     return inspectRemoteCertificate(hostname, targetPort, Math.max(1, deadline - Date.now()), tunnel, signal);
 }
 
+/** Runs a part that is rewritten already. It rejects with the error as it was thrown. */
+async function runRewritten<A>(effect: Effect.Effect<A, CheckFailed>, signal?: AbortSignal) {
+    const outcome = await Effect.runPromise(Effect.result(effect), { signal });
+    if (Result.isFailure(outcome)) {
+        throw outcome.failure.cause;
+    }
+    return outcome.success;
+}
+
 async function makeOAuthClientCredentialsRequest(
     monitor: HttpMonitor,
     timeout = monitor.timeout * 1000,
     { proxy, interruption }: Pick<HttpRequestOptions, "proxy" | "interruption"> = {}
 ) {
     log.debug("monitor", `[${monitor.name}] The oauth access-token undefined or expired. Requesting a new token`);
-    const oAuthAccessToken = await getOAuthClientCredentialsToken(
-        monitor.oauth_token_url,
-        monitor.oauth_client_id,
-        monitor.oauth_client_secret,
-        monitor.oauth_scopes,
-        monitor.oauth_audience,
-        monitor.oauth_auth_method,
-        timeout,
-        proxy,
+    const oAuthAccessToken = await runRewritten(
+        getOAuthClientCredentialsToken(
+            monitor.oauth_token_url,
+            monitor.oauth_client_id,
+            monitor.oauth_client_secret,
+            monitor.oauth_scopes,
+            monitor.oauth_audience,
+            monitor.oauth_auth_method,
+            timeout,
+            proxy
+        ),
         interruption
     );
     if (monitor.oauthAccessToken?.expires_at) {
@@ -239,9 +252,11 @@ async function checkHttpMonitor(
     let oauth2AuthHeader = {};
     if (monitor.auth_method === "oauth2-cc") {
         try {
+            // A token that does not say when it ends is used for good.
             if (
                 monitor.oauthAccessToken === undefined ||
-                new Date(monitor.oauthAccessToken.expires_at * 1000) <= new Date()
+                (monitor.oauthAccessToken.expires_at !== undefined &&
+                    new Date((monitor.oauthAccessToken.expires_at ?? 0) * 1000) <= new Date())
             ) {
                 monitor.oauthAccessToken = await makeOAuthClientCredentialsRequest(
                     monitor,
@@ -368,11 +383,9 @@ async function checkHttpMonitor(
         let data = res.data;
 
         const { evaluateJsonQuery } = await import("@/server/json-query");
-        const { status, response } = await evaluateJsonQuery(
-            data,
-            monitor.jsonPath,
-            monitor.jsonPathOperator,
-            monitor.expectedValue
+        const { status, response } = await runRewritten(
+            evaluateJsonQuery(data, monitor.jsonPath, monitor.jsonPathOperator, monitor.expectedValue),
+            interruption
         );
 
         if (status) {

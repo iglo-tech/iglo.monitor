@@ -1,7 +1,7 @@
 {
     "@nkzw/no-instanceof": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": ["scripts/benchmark/aot.ts", "src/server/json-query.ts", "test/backend-test/domain.test.ts"]
+        "files": ["scripts/benchmark/aot.ts", "test/backend-test/domain.test.ts"]
     },
     "eqeqeq": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
@@ -95,7 +95,6 @@
         "files": [
             "src/components/PingChart.vue",
             "src/components/TagsManager.vue",
-            "src/server/monitor-types/globalping.ts",
             "src/server/tls-cert.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/docker/monitors/mqtt.test.ts",
@@ -115,7 +114,6 @@
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-http.ts",
-            "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/server.ts",
             "src/server/tls-cert.ts"
@@ -197,7 +195,6 @@
             "test/backend-test/docker/monitors/postgres.test.ts",
             "test/backend-test/docker/monitors/rabbitmq.test.ts",
             "test/backend-test/docker/snmp.test.ts",
-            "test/backend-test/globalping.test.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/maintenance.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
@@ -249,10 +246,7 @@
             "scripts/build/smoke-aot.ts",
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/json-query.ts",
-            "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/oauth-client-credentials.ts",
             "src/server/process-helper.ts",
             "src/server/server.ts",
             "src/server/shared-helpers.ts",
@@ -269,15 +263,11 @@
             "scripts/build/smoke-aot.ts",
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/json-query.ts",
             "src/server/monitor-http.ts",
-            "src/server/monitor-types/globalping.ts",
-            "src/server/monitor-types/mongodb.ts",
             "src/server/monitor-types/mqtt.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/monitor-types/tcp.ts",
             "src/server/monitor-types/websocket-upgrade.ts",
-            "src/server/oauth-client-credentials.ts",
             "src/server/process-helper.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
@@ -294,17 +284,14 @@
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/monitor-types/tcp.ts",
-            "src/server/oauth-client-credentials.ts",
             "src/server/process-helper.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/tls-cert.ts",
             "test/backend-test/composition-root.test.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
-            "test/backend-test/globalping.test.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/maintenance.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
@@ -312,7 +299,6 @@
             "test/backend-test/monitor-runtime-loading.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
             "test/backend-test/monitors/websocket.test.ts",
-            "test/backend-test/oauth-client-credentials.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/runtime-registry-callsite.test.ts",
             "test/e2e/specs/sqlite-snapshot.spec.ts",
@@ -330,12 +316,8 @@
             "scripts/build/smoke-aot.ts",
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/json-query.ts",
-            "src/server/monitor-http.ts",
-            "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/monitor-types/tcp.ts",
-            "src/server/oauth-client-credentials.ts",
             "src/server/process-helper.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
@@ -348,11 +330,7 @@
         "files": [
             "scripts/benchmark/startup-memory.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/json-query.ts",
-            "src/server/monitor-http.ts",
-            "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/oauth-client-credentials.ts",
             "src/server/process-helper.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/tls-cert.ts",
@@ -364,7 +342,6 @@
             "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/monitor-runtime-loading.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
-            "test/backend-test/oauth-client-credentials.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/runtime-registry-callsite.test.ts",
             "test/e2e/specs/sqlite-snapshot.spec.ts"
@@ -410,9 +387,7 @@
             "src/pages/EditMonitor.vue",
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/json-query.ts",
             "src/server/monitor-http.ts",
-            "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/process-helper.ts",
             "src/server/server.ts",
@@ -471,7 +446,6 @@
             "test/backend-test/docker/monitors/postgres.test.ts",
             "test/backend-test/docker/monitors/rabbitmq.test.ts",
             "test/backend-test/docker/snmp.test.ts",
-            "test/backend-test/globalping.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
@@ -526,7 +500,6 @@
             "src/components/PingChart.vue",
             "src/components/settings/Notifications.vue",
             "src/pages/EditMaintenance.vue",
-            "src/server/monitor-types/globalping.ts",
             "test/backend-test/user-resources-injection.test.ts"
         ]
     },
@@ -559,20 +532,11 @@
     },
     "unicorn/prefer-string-replace-all": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
-        "files": [
-            "src/server/monitor-http.ts",
-            "src/server/monitor-types/globalping.ts",
-            "src/server/oauth-client-credentials.ts",
-            "src/server/tls-cert.ts"
-        ]
+        "files": ["src/server/monitor-http.ts", "src/server/tls-cert.ts"]
     },
     "unicorn/prefer-string-slice": {
         "reason": "temporary: not mechanical, because substring and slice treat negative and reversed indexes differently",
-        "files": [
-            "src/components/TagsManager.vue",
-            "src/server/monitor-http.ts",
-            "src/server/monitor-types/globalping.ts"
-        ]
+        "files": ["src/components/TagsManager.vue", "src/server/monitor-http.ts"]
     },
     "unicorn/prefer-top-level-await": {
         "reason": "temporary: not mechanical, because top-level await changes module evaluation order",

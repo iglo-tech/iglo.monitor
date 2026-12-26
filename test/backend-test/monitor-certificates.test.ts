@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as Effect from "effect/Effect";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { certificate, makeCertificates } from "@/../test/certificates";
+import { globalpingCheck, globalpingMonitor } from "@/../test/globalping-check";
 import type { CertificateMonitor } from "@/server/certificate-observer";
-import { GlobalpingMonitorType } from "@/server/monitor-types/globalping";
 import type { SeenCertificate } from "@/server/services/monitor-certificates";
 import { SQLiteStore } from "@/server/sqlite-store";
 
@@ -217,25 +218,41 @@ test("a certificate that cannot be stored leaves its notices as they are", async
     expect(await announced()).toEqual([7]);
 });
 
+/** Lets Globalping see a certificate that ends in so many days. */
+const see = async (days: number) => {
+    const answers = {
+        POST: { id: "m1" },
+        GET: {
+            id: "m1",
+            status: "finished",
+            results: [
+                {
+                    probe: { continent: "EU", country: "PL", city: "Warsaw", asn: 1, network: "test", tags: [] },
+                    result: {
+                        status: "finished",
+                        statusCode: 200,
+                        timings: { total: 1 },
+                        tls: {
+                            authorized: true,
+                            expiresAt: new Date(Date.now() + days * 86_400_000).toISOString(),
+                            subject: { CN: "shop.test" },
+                            issuer: { CN: "issuer" },
+                            fingerprint256: "AA",
+                        },
+                    },
+                },
+            ],
+        },
+    };
+    const answer = async (input: string | URL | Request) =>
+        Response.json(new Request(input).method === "POST" ? answers.POST : answers.GET);
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(answer, { preconnect: () => {} }));
+    await Effect.runPromise(globalpingCheck({ store, certificates })(globalpingMonitor({})));
+};
+
 test("a Globalping monitor with a notification stores its certificate and sends the notice (#543)", async () => {
     await setLimits("[7]");
     await link(1);
-    const type = new GlobalpingMonitorType(store, { get: async () => null }, "test");
-    const probe = { continent: "EU", country: "PL", city: "Warsaw", asn: 1, network: "test", tags: [] };
-    const see = (days: number) =>
-        type.handleTLSInfo(
-            monitor,
-            "HTTPS",
-            probe,
-            {
-                authorized: true,
-                expiresAt: new Date(Date.now() + days * 86_400_000).toISOString(),
-                subject: { CN: "shop.test" },
-                issuer: { CN: "issuer" },
-                fingerprint256: "AA",
-            },
-            certificates
-        );
     await see(90);
     expect(sent).toEqual([]);
     await see(5);
