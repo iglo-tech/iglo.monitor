@@ -6,7 +6,10 @@ const COST = { memoryCost: 65_536, timeCost: 2 };
 /** A hash with the cost of `generate` that no known password matches. */
 export const placeholder = `$argon2id$v=19$m=${COST.memoryCost},t=${COST.timeCost},p=1$${"A".repeat(43)}$${"A".repeat(43)}`;
 
-export const generate = (password: string) => Bun.password.hash(password, { algorithm: "argon2id", ...COST });
+// Bun throws at once for an empty password, and a caller expects a promise.
+// oxlint-disable-next-line iglo/no-raw-async -- See above.
+export const generate = async (password: string) =>
+    await Bun.password.hash(password, { algorithm: "argon2id", ...COST });
 
 /** Whether the password matches the hash. A value that is no hash matches nothing. */
 export const verify = (password: string, hash: unknown) =>
