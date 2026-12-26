@@ -9,7 +9,6 @@ import { incrementalVacuum } from "@/server/jobs/incremental-vacuum";
 import { layerLoggingWith } from "@/server/services/logging";
 import { Sqlite } from "@/server/services/sqlite";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 
 let directory: string;
 let store: SQLiteStore;
@@ -19,7 +18,7 @@ const pragma = async (name: string) => Number(await store.getCell(`PRAGMA ${name
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-vacuum-"));
-    store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),

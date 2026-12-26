@@ -10,7 +10,6 @@ import utc from "dayjs/plugin/utc";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { makeHeartbeats } from "@/../test/heartbeats";
 import { legacyMonitor } from "@/server/legacy-monitor";
 import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
@@ -31,7 +30,7 @@ dayjs.extend(timezone);
 
 async function createRuntime(name, type = "owned") {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), `iglo-monitor-registry-${name}-`));
-    const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    const store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -138,7 +137,7 @@ describe("runtime registry production call sites", () => {
             important: 1,
             duration: 60,
             retries: 0,
-            time: store.isoDateTimeMillis(dayjs.utc().subtract(1, "minute")),
+            time: dayjs.utc().subtract(1, "minute").format("YYYY-MM-DD HH:mm:ss.SSS"),
         });
 
         const response = await answerPush(new Request("http://localhost/api/push/owner-token?status=down&msg=down"), {

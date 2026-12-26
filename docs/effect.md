@@ -156,8 +156,8 @@ const rename = Effect.fn("Things.rename")(function* (id: number, name: string) {
 - **Failure:** an expected failure, a defect or a failed `COMMIT` undoes everything. A failed `COMMIT` is a `SqliteError`.
 - **Nested:** a transaction inside another one is a savepoint. If it fails and the outer one handles that, only the
   nested writes are undone.
-- **Interruption** while it waits for its turn cancels it: nothing runs. Once it has started it finishes and commits, and
-  the interruption takes effect afterwards. The caller then does not learn that it committed.
+- **Interruption:** once it has started, it finishes and commits, and the interruption takes effect afterwards. The caller
+  then does not learn that it committed.
 - **Memory that follows the database** changes in `sqlite.afterCommit(callback)`, called inside the transaction. The
   callback runs in one step with the commit of the outermost transaction, and not at all if the writes are undone. Read
   past the memory when `sqlite.inTransaction` is true, and let no read that began before the change fill the memory again.
@@ -167,9 +167,6 @@ const rename = Effect.fn("Things.rename")(function* (id: number, name: string) {
 - `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` and `RELEASE` are refused inside.
 - **Large writes:** timers, heartbeats and sockets stall until a transaction ends, and transactions one after another give
   them no turn either. Split the work into batches of bounded size, with `yield* Effect.yieldNow` between them.
-- **Models:** SQL written by hand skips `normalizeRowForStore` and the check of the column names, which `saveModel` applies. A
-  conversion has to keep that mapping of names and values. `saveModel` also leaves out a column that the table has but
-  the application does not know, so write only the columns you change.
 
 ### Repositories
 
@@ -230,22 +227,16 @@ Socket handlers that are not rewritten yet get the runtime and call `runtime.run
 that rejects has the message that the client gets. The checks of the monitors cannot reach the services before #113 and
 read these tables with SQL of their own, also with named columns.
 
-### Code that is not rewritten
-
-Modules that still use `store.begin()` keep their own rules: every call that does not go through that transaction object
-waits until it ends, so code between `begin()` and `commit()` must not call an Effect service, nor anything else that uses
-the store. Convert the whole transaction at once.
-
 ### Why not `effect/sql`
 
 We keep our own small service, for these reasons (`effect` 4.2.1):
 
-- The modules that are not rewritten yet use the Promise store, and both must share one connection and one queue. The
-  official client, `@effect/sql-sqlite-bun`, opens its own database behind its own semaphore and accepts neither.
+- The modules that are not rewritten yet use the Promise store, and both must share one connection. The official client,
+  `@effect/sql-sqlite-bun`, opens its own database behind its own semaphore and accepts no other.
 - Its transactions allow waiting. With one connection, a call that does not go through the fiber's transaction then waits
   for itself.
 
-Reconsider it when the Promise store is gone (#112, #114, #115).
+Reconsider it when no module uses the Promise store directly (#112, #113, #114).
 
 ## Resources and shutdown
 

@@ -6,13 +6,12 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { Sqlite } from "@/server/services/sqlite";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 const testStore = Effect.acquireRelease(
     Effect.promise(async () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-sqlite-service-"));
-        const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        const store = new SQLiteStore();
         await store.connect({
             sqlitePath: path.join(directory, "kuma.db"),
             templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -111,25 +110,4 @@ test("rows decoded one by one leave out only the wrong one", async () => {
     expect(outcome.messages).toHaveLength(1);
     expect(outcome.messages[0]).toContain("seconds");
     expect(outcome.messages[0]).not.toContain("oops");
-});
-
-test("a service called inside a store transaction waits for that transaction to end", async () => {
-    const outcome = await Effect.gen(function* () {
-        const { store } = yield* testStore;
-        const transaction = yield* Effect.promise(() => store.begin());
-        let finished = false;
-        const call = Sqlite.use((sqlite) => sqlite.exec("UPDATE probe SET seconds = 1")).pipe(
-            Effect.provide(Sqlite.layerFromStore(store)),
-            Effect.runPromise
-        );
-        void call.then(() => (finished = true));
-
-        yield* Effect.promise(() => Bun.sleep(50));
-        const finishedInside = finished;
-        yield* Effect.promise(() => transaction.commit());
-        yield* Effect.promise(() => call);
-        return { finishedInside, finishedAfter: finished };
-    }).pipe(Effect.scoped, Effect.runPromise);
-
-    expect(outcome).toEqual({ finishedInside: false, finishedAfter: true });
 });

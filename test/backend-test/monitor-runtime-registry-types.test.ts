@@ -4,9 +4,8 @@ import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 
-const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+const store = new SQLiteStore();
 const server = {
     store,
     settings: makeSettings(store),

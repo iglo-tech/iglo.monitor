@@ -17,7 +17,6 @@ import { LoadedMonitor } from "@/server/services/monitor-runner";
 import type { StartOptions } from "@/server/services/monitor-runner";
 import { fakeRunnerLayer } from "@/../test/monitor-checks";
 import { Sqlite } from "@/server/services/sqlite";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 const user = 1;
@@ -38,7 +37,7 @@ let isShuttingDown: () => boolean;
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-lifecycle-"));
-    store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),

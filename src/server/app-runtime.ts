@@ -61,7 +61,7 @@ interface LegacyInstances {
     maintenances: Parameters<typeof Maintenances.layerFromServer>[0];
 }
 
-/** The tables of `kuma.db` that have left the models. */
+/** The tables of `kuma.db` that services read and write. */
 export const repositories = Layer.mergeAll(
     AccountRepository.layer,
     ApiKeyRepository.layer,

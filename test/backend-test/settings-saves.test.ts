@@ -296,11 +296,11 @@ test("a slow start of nscd ends before a later save stops it, and holds up no ot
 
 test("authentication stays on if the client logs out at the moment of the store", async () => {
     let logouts = 0;
-    const change = spyOn(handlers.store, "transact").mockImplementationOnce((body, signal) => {
+    const change = spyOn(handlers.store, "transact").mockImplementationOnce((body, mode) => {
         logouts++;
         client.socket.userID = null;
         change.mockRestore();
-        return handlers.store.transact(body, signal);
+        return handlers.store.transact(body, mode);
     });
     const answer = await client.request("setSettings", { disableAuth: true }, admin.password);
     expect(logouts).toBe(1);

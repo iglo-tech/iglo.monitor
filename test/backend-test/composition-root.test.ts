@@ -6,7 +6,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { makeHeartbeats } from "@/../test/heartbeats";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { SQLiteStore } from "@/server/sqlite-store";
@@ -21,7 +20,7 @@ const runtimes = [];
 
 async function createRuntime(name, timezone, trustProxy) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), `iglo-monitor-composition-${name}-`));
-    const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    const store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -81,8 +80,8 @@ afterEach(async () => {
 describe("explicit composition root", () => {
     const modules = [
         "src/server/sqlite-store.ts",
-        "src/server/sqlite-model-mapping.ts",
-        "src/server/model/monitor.ts",
+        "src/server/monitor-check.ts",
+        "src/server/app-runtime.ts",
         "src/server/services/domain-expiry.ts",
         "src/server/jobs.ts",
     ].map((modulePath) => pathToFileURL(path.join(process.cwd(), modulePath)).href);
@@ -93,7 +92,7 @@ describe("explicit composition root", () => {
     ];
 
     test.each(orders)(
-        "a fresh process imports the store, registry, models, and scheduler boundaries in %s order",
+        "a fresh process imports the store, checks, runtime, and scheduler boundaries in %s order",
         (_name, order) => {
             const imports = order.map((modulePath) => `await import(${JSON.stringify(modulePath)});`).join("");
             const result = Bun.spawnSync([process.execPath, "-e", imports]);
@@ -122,7 +121,7 @@ describe("explicit composition root", () => {
         const firstBeat = {
             status: UP,
             msg: "first-heartbeat",
-            time: first.store.isoDateTimeMillis(new Date("2026-01-01T00:00:00Z")),
+            time: "2026-01-01 00:00:00.000",
             ping: 11,
             duration: 60,
             important: 1,
@@ -131,7 +130,7 @@ describe("explicit composition root", () => {
         const secondBeat = {
             status: UP,
             msg: "second-heartbeat",
-            time: second.store.isoDateTimeMillis(new Date("2025-12-31T23:59:50Z")),
+            time: "2025-12-31 23:59:50.000",
             ping: 22,
             duration: 60,
             important: 1,

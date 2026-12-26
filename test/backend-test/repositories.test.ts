@@ -57,7 +57,7 @@ const failure = async <A, E extends { _tag: string; message: string }>(effect: E
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-repositories-"));
-    store = new SQLiteStore({ modelMapping: {} });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -418,7 +418,7 @@ test("a remote browser is deleted also if its ID is too large for JavaScript", a
         `INSERT INTO remote_browser (id, user_id, name, url) VALUES (${id}, ${owner}, 'large', 'ws://large')`
     );
     expect(await run(RemoteBrowserRepository.use((service) => service.delete(id, owner)))).toBe(id);
-    expect(await store.count("remote_browser")).toBe(0);
+    expect(await store.getCell("SELECT COUNT(*) FROM remote_browser")).toBe(0);
 });
 
 describe.each(tables)("the table $table", ({ table, add, change, list, odd, listedOdd }) => {

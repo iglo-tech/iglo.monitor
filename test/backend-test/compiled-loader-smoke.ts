@@ -12,11 +12,10 @@ import { Rdap } from "@/server/services/rdap";
 import { SettingsStore } from "@/server/services/settings-store";
 import { Sqlite } from "@/server/services/sqlite";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { makeSettings } from "@/../test/settings";
 import { testRegistry } from "@/../test/notification-registry";
 
-const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+const store = new SQLiteStore();
 const vapidSettings = new Map();
 const settingsStore = Layer.mock(SettingsStore, {
     read: (key) => Effect.sync(() => vapidSettings.get(key)),
