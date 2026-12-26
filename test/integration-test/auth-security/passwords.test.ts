@@ -1,11 +1,10 @@
-// @ts-nocheck
-
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHmac } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { record } from "@/../test/integration-test/contracts/harness";
 import { connectRealtime, ctx, registerCleanup, runAdminScript, startApp, stopApp, totp } from "./harness";
 
 registerCleanup();
@@ -40,9 +39,9 @@ describe("production authentication boundaries", () => {
         await stopApp();
 
         const migratedDatabase = new Database(path.join(ctx.dataDir, "kuma.db"), { readonly: true });
-        const migratedHash = migratedDatabase
-            .query("SELECT password FROM user WHERE username = 'admin'")
-            .get().password;
+        const { password: migratedHash } = record(
+            migratedDatabase.query("SELECT password FROM user WHERE username = 'admin'").get()
+        );
         migratedDatabase.close();
         expect(migratedHash).toStartWith("$argon2id$");
         expect(migratedHash).not.toBe(legacyHash);

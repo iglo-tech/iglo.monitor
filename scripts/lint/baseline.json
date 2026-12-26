@@ -82,8 +82,6 @@
             "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
             "test/e2e/specs/sqlite-snapshot.spec.ts",
-            "test/integration-test/auth-security/harness.ts",
-            "test/integration-test/maintenance/harness.ts",
             "test/integration-test/notification-provider-binary.test.ts"
         ]
     },
@@ -94,8 +92,6 @@
             "src/server/kafka.ts",
             "src/server/monitor-types/mqtt.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
-            "test/integration-test/auth-security/harness.ts",
-            "test/integration-test/maintenance/harness.ts",
             "test/mock-testdb.ts"
         ]
     },
@@ -163,9 +159,7 @@
             "src/server/tls-cert.ts",
             "src/serviceWorker.ts",
             "src/util-frontend.ts",
-            "test/backend-test/startup-memory-harness.test.ts",
-            "test/integration-test/auth-security/harness.ts",
-            "test/integration-test/maintenance/harness.ts"
+            "test/backend-test/startup-memory-harness.test.ts"
         ]
     },
     "prefer-promise-reject-errors": {
@@ -303,10 +297,6 @@
             "test/e2e/specs/sqlite-snapshot.spec.ts"
         ]
     },
-    "typescript/no-misused-spread": {
-        "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": ["test/integration-test/maintenance/mutations.test.ts"]
-    },
     "typescript/no-unsafe-argument": {
         "reason": "temporary: `any` flows through files still on @ts-nocheck or untyped contracts; the rewrite of each file types them (#110-#119)",
         "files": [
@@ -339,9 +329,7 @@
             "src/server/tls-cert.ts",
             "src/stores/app.ts",
             "src/util-frontend.ts",
-            "src/util/favicon-badge.ts",
-            "test/integration-test/auth-security/harness.ts",
-            "test/integration-test/maintenance/harness.ts"
+            "src/util/favicon-badge.ts"
         ]
     },
     "typescript/no-unsafe-assignment": {
@@ -386,8 +374,6 @@
             "src/util/favicon-badge.ts",
             "src/util/native-websocket-client.ts",
             "test/e2e/util-test.ts",
-            "test/integration-test/auth-security/harness.ts",
-            "test/integration-test/maintenance/harness.ts",
             "test/manual-test-grpc/simple-grpc-server.ts"
         ]
     },
@@ -447,10 +433,6 @@
             "test/e2e/specs/notification-dialog.spec.ts",
             "test/e2e/specs/sqlite-snapshot.spec.ts",
             "test/e2e/util-test.ts",
-            "test/integration-test/auth-security/harness.ts",
-            "test/integration-test/auth-security/sessions.test.ts",
-            "test/integration-test/maintenance/harness.ts",
-            "test/integration-test/maintenance/mutations.test.ts",
             "test/integration-test/notification-provider-binary.test.ts",
             "test/manual-test-grpc/simple-grpc-server.ts",
             "test/mock-testdb.ts"
@@ -495,8 +477,6 @@
             "src/util-frontend.ts",
             "src/util/favicon-badge.ts",
             "test/e2e/util-test.ts",
-            "test/integration-test/auth-security/harness.ts",
-            "test/integration-test/maintenance/harness.ts",
             "test/manual-test-grpc/simple-grpc-server.ts"
         ]
     },
@@ -544,10 +524,7 @@
             "test/e2e/specs/monitor-form.spec.ts",
             "test/e2e/specs/notification-dialog.spec.ts",
             "test/e2e/specs/sqlite-snapshot.spec.ts",
-            "test/e2e/util-test.ts",
-            "test/integration-test/auth-security/sessions.test.ts",
-            "test/integration-test/maintenance/harness.ts",
-            "test/integration-test/maintenance/mutations.test.ts"
+            "test/e2e/util-test.ts"
         ]
     },
     "typescript/no-unsafe-type-assertion": {
@@ -565,7 +542,7 @@
     },
     "typescript/require-array-sort-compare": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": ["test/backend-test/check-translations.test.ts", "test/integration-test/maintenance/mutations.test.ts"]
+        "files": ["test/backend-test/check-translations.test.ts"]
     },
     "typescript/use-unknown-in-catch-callback-variable": {
         "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
@@ -677,10 +654,6 @@
             "test/backend-test/startup-memory-harness.test.ts",
             "test/e2e/specs/auth-security.spec.ts",
             "test/e2e/specs/monitor-form.spec.ts",
-            "test/integration-test/auth-security/harness.ts",
-            "test/integration-test/maintenance/harness.ts",
-            "test/integration-test/maintenance/mutations.test.ts",
-            "test/integration-test/maintenance/windows.test.ts",
             "test/integration-test/monitor-null-json-fields.test.ts",
             "test/integration-test/notification-provider-binary.test.ts"
         ]
@@ -702,8 +675,7 @@
             "src/components/notifications/Telegram.vue",
             "src/pages/Settings.vue",
             "test/backend-test/native-utils.test.ts",
-            "test/e2e/specs/auth-security.spec.ts",
-            "test/integration-test/auth-security/harness.ts"
+            "test/e2e/specs/auth-security.spec.ts"
         ]
     },
     "unicorn/prefer-node-protocol": {
