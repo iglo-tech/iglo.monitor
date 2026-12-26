@@ -6,11 +6,12 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
+import { anyEvent } from "@/../test/backend-test/any-event";
 import { makeRealtime } from "@/../test/realtime";
 import { ListenerError } from "@/server/bun-websocket-server";
 import type { Connection } from "@/server/bun-websocket-server";
 import { layerLoggingWith } from "@/server/services/logging";
-import { NoArguments, onRequest, RequestRefused } from "@/server/socket-session";
+import { NoArguments, RequestRefused } from "@/server/socket-session";
 import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
@@ -297,7 +298,7 @@ describe("a message", () => {
         socket.userID = 1;
         for (const [index, failure] of failures.entries()) {
             const definition = { event: `ask${index}`, args: NoArguments, afterReply: () => failure };
-            onRequest(quiet, socket, definition, () => Effect.succeed({ msg: "done" }));
+            anyEvent.onRequest(quiet, socket, definition, () => Effect.succeed({ msg: "done" }));
             await receive({ type: "event", event: `ask${index}`, args: [], id: `${index}` });
         }
         expect(sent).toEqual(["0", "1"].map((id) => ({ type: "reply", id, args: [{ ok: true, msg: "done" }] })));

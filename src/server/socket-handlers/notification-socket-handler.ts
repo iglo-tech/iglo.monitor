@@ -77,7 +77,12 @@ export function notificationSocketHandler(
     onRequest(
         runtime,
         socket,
-        { event: "checkApprise", args: NoArguments, answer: ({ isInstalled }) => isInstalled, refusal: () => false },
+        {
+            event: "checkApprise",
+            args: NoArguments,
+            answer: ({ isInstalled }: { readonly isInstalled: boolean }) => isInstalled,
+            refusal: () => false,
+        },
         () =>
             Effect.map(
                 legacyRequest(() => Notification.checkApprise()),

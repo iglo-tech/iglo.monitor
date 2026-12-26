@@ -6,6 +6,8 @@ import * as Schema from "effect/Schema";
 import { describeFailure } from "@/server/listener-failure";
 import { errorMessage } from "@/server/services/error-message";
 import { logModule } from "@/server/services/logging";
+import type { Answer, NoticeName, RefusalOf, Refusal as RefusalReply, RequestName, Requests } from "@/wire/events";
+import type { KeysOf, Matches } from "@/wire/matches";
 
 /** An event that the server does not carry out. The client reads the message. */
 export class RequestRefused extends Schema.TaggedError<RequestRefused>()("RequestRefused", {
@@ -45,8 +47,8 @@ export type SessionRuntime<R> = Pick<ManagedRuntime<R, unknown>, "runPromise">;
 /** The arguments of an event, without the function for the reply. */
 type Arguments = Schema.Tuple<ReadonlyArray<Schema.Decoder<unknown>>>;
 
-interface SessionEvent<Args extends Arguments> {
-    readonly event: string;
+interface SessionEvent<Args extends Arguments, Name extends RequestName = RequestName> {
+    readonly event: Name;
     readonly args: Args;
     /** The message if the arguments do not match, for an event that already has its own. */
     readonly invalid?: string;
@@ -59,16 +61,49 @@ interface Refusal {
     readonly cause?: unknown;
 }
 
-interface SessionRequest<Args extends Arguments, A, R> extends SessionEvent<Args> {
+interface SessionRequest<Args extends Arguments, A, R, Name extends RequestName, Sent, Refused> extends SessionEvent<
+    Args,
+    Name
+> {
     /** A client may leave out the last argument. The function for the reply then comes in its place. */
     readonly isLastOptional?: boolean;
     /** The reply to an event that was carried out, if it is not the result with `ok`. Undefined is no reply. */
-    readonly answer?: (result: A) => Reply | boolean | undefined;
+    readonly answer?: (result: A) => Sent;
     /** The reply to a refused event, for an event whose clients expect more or less than the message. */
-    readonly refusal?: (refusal: Refusal) => Reply | false;
+    readonly refusal?: (refusal: Refusal) => Refused;
     /** What the clients hear only after the reply, if the event was carried out. A failure is only logged. */
     readonly afterReply?: (userID: number, args: Args["Type"], result: A) => Effect.Effect<unknown, Refusal, R>;
 }
+
+/** Whether the server accepts what the page sends. */
+type ArgumentsMatch<Name extends RequestName, Args extends Arguments> = [Requests[Name]["args"]] extends [
+    Args["Encoded"],
+]
+    ? true
+    : false;
+
+/** A result that has its own `ok` can also be a refusal, so it is compared with the whole reply. */
+type ReplyMatches<Name extends RequestName, Sent, Refused> =
+    "ok" extends KeysOf<Sent> ? Matches<Answer<Name>, Sent | Refused> : Matches<Requests[Name]["reply"], Sent>;
+
+/** A field that no handler has, so the compiler names it where an event differs from `src/wire/events.ts`. */
+interface Differs<Part extends "arguments" | "refusal" | "reply"> {
+    readonly differsFromWireEvents: Part;
+}
+
+/** Compares an event with what the page sends and expects. Nothing of this is left at run time. */
+type RequestCheck<Name extends RequestName, Args extends Arguments, Sent, Refused> =
+    ArgumentsMatch<Name, Args> extends true
+        ? ReplyMatches<Name, Sent, Refused> extends true
+            ? Matches<RefusalOf<Name>, Refused> extends true
+                ? unknown
+                : Differs<"refusal">
+            : Differs<"reply">
+        : Differs<"arguments">;
+
+/** For the reply to an event that every client may send. `satisfies` can check one that is sent another way. */
+export type AnswerCheck<Name extends RequestName, Sent> =
+    Matches<Answer<Name>, Sent> extends true ? unknown : Differs<"reply">;
 
 type Handle<Args extends Arguments, A, R> = (userID: number, args: Args["Type"]) => Effect.Effect<A, Refusal, R>;
 
@@ -104,11 +139,7 @@ const handleEvent = <Args extends Arguments, A, R>(
         )
     );
 
-interface Reply {
-    readonly ok: boolean;
-}
-
-const messageOnly = (refusal: Refusal): Reply & { readonly msg: string } => ({
+const messageOnly = (refusal: Refusal): RefusalReply => ({
     ok: false,
     msg: refusal.message,
     ...(isTranslated(refusal) && { msgi18n: true }),
@@ -145,10 +176,25 @@ const respond = Effect.fnUntraced(function* (
  * of its error. The function for the reply follows the arguments of the event. It is missing if the message has no ID.
  * Then valid work is done all the same, and the transport reports an error.
  */
+export function onRequest<
+    Name extends RequestName,
+    Args extends Arguments,
+    A extends object,
+    R,
+    Sent = A,
+    Refused = RefusalReply,
+>(
+    runtime: SessionRuntime<R>,
+    socket: SessionSocket,
+    definition: SessionRequest<Args, A, R, Name, Sent, Refused>,
+    handle: (
+        ...args: Parameters<Handle<Args, A, R>>
+    ) => Effect.Effect<A, Refusal, R> & RequestCheck<Name, Args, Sent, Refused>
+): void;
 export function onRequest<Args extends Arguments, A extends object, R>(
     runtime: SessionRuntime<R>,
     socket: SessionSocket,
-    definition: SessionRequest<Args, A, R>,
+    definition: SessionRequest<Args, A, R, RequestName, unknown, unknown>,
     handle: Handle<Args, A, R>
 ) {
     const { event, args, isLastOptional = false, refusal = messageOnly, afterReply } = definition;
@@ -177,6 +223,12 @@ export function onRequest<Args extends Arguments, A extends object, R>(
 }
 
 /** Registers an event that only a logged-in client may send, and that has no reply. The log gets the error. */
+export function onNotice<Name extends NoticeName, Args extends Arguments, A, R>(
+    runtime: SessionRuntime<R>,
+    socket: SessionSocket,
+    definition: SessionEvent<Args, Name> & { readonly module: string },
+    handle: Handle<Args, A, R> & (ArgumentsMatch<Name, Args> extends true ? unknown : Differs<"arguments">)
+): void;
 export function onNotice<Args extends Arguments, A, R>(
     runtime: SessionRuntime<R>,
     socket: SessionSocket,
@@ -200,6 +252,12 @@ export function onNotice<Args extends Arguments, A, R>(
  * Registers an event that every client may send, also without a login. `handle` checks the arguments and returns the
  * whole reply. A missing function for the reply is an error only after the work, as in `onRequest`.
  */
+export function onOpenRequest<Name extends RequestName, Sent, R>(
+    runtime: SessionRuntime<R>,
+    socket: ListeningSocket,
+    { event, count }: { readonly event: Name; readonly count: Requests[Name]["args"]["length"] },
+    handle: (args: ReadonlyArray<unknown>) => Effect.Effect<Sent, unknown, R> & AnswerCheck<Name, Sent>
+): void;
 export function onOpenRequest<R>(
     runtime: SessionRuntime<R>,
     socket: ListeningSocket,

@@ -1,0 +1,95 @@
+import { expect, test } from "bun:test";
+import * as Effect from "effect/Effect";
+import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import type { openEvents, serverEvents, sessionEvents } from "@/../test/integration-test/contracts/events";
+import type { monitorJson } from "@/server/monitor-json";
+import { NoArguments, onNotice, onOpenRequest, onRequest } from "@/server/socket-session";
+import type { RequestName, ServerEventName, ServerEvents } from "@/wire/events";
+import type { Matches } from "@/wire/matches";
+
+/**
+ * The types that the page and the server share. The compiler does the work: `bun run typecheck` fails if one of these
+ * lines is wrong, and `@ts-expect-error` fails if a mistake is not found.
+ */
+
+type Same<A, B> = [A, B] extends [B, A] ? true : false;
+
+const holds = <Claims extends ReadonlyArray<true>>(...claims: Claims) => claims.length;
+
+type SentMonitors = Record<string, ReturnType<typeof monitorJson>>;
+
+test("the names of the events are the ones that the contract tests cover", () => {
+    const count = holds<
+        [
+            Same<RequestName, keyof typeof sessionEvents | (typeof openEvents)[number]>,
+            Same<ServerEventName, (typeof serverEvents)[number]>,
+        ]
+    >(true, true);
+    expect(count).toBe(2);
+});
+
+// The class that sends these has no types yet (#118).
+test("the page knows the monitors that the server sends", () => {
+    const count = holds<
+        [
+            Matches<ServerEvents["monitorList"][0], SentMonitors>,
+            Matches<ServerEvents["updateMonitorIntoList"][0], SentMonitors>,
+        ]
+    >(true, true);
+    expect(count).toBe(2);
+});
+
+test("a difference between the page and the server is found", () => {
+    interface Entry {
+        id: number;
+        name: string | null;
+    }
+    const count = holds<
+        [
+            Matches<Entry, { id: number; name: string | null }>,
+            Matches<{ id: number; name: string }, Entry>,
+            Matches<{ id: number; name: string }, { id: number; name: unknown }>,
+            Matches<{ at: string }, { at: Date }>,
+            Same<Matches<{ id: number }, Entry>, false>,
+            Same<Matches<Entry & { extra?: string }, Entry>, false>,
+            Same<Matches<{ id: number; title: string }, Entry>, false>,
+            Same<Matches<{ id: string; name: string }, Entry>, false>,
+            // Without `strict`, which `bun run typecheck` does not set yet, the compiler knows no missing value.
+            Same<Matches<{ id: number; name?: string }, Entry>, null extends string ? true : false>,
+            Same<Matches<Array<{ id: number }>, Array<Entry>>, false>,
+            Same<Matches<Array<Entry>, Entry>, false>,
+            Same<Matches<{ list: Record<string, { id: number }> }, { list: Record<string, Entry> }>, false>,
+            Same<Matches<{ at: Date }, { at: Date }>, false>,
+        ]
+    >(true, true, true, true, true, true, true, true, true, true, true, true, true);
+    expect(count).toBe(13);
+});
+
+test("an event that differs from the page cannot be registered", () => {
+    const runtime = ManagedRuntime.make(Layer.empty);
+    const socket = { userID: 1, on: () => {} };
+    const tag = { id: 1, name: "a", color: "b" };
+    const register = () => {
+        onRequest(runtime, socket, { event: "getTags", args: NoArguments }, () => Effect.succeed({ tags: [tag] }));
+        // @ts-expect-error -- Another name of a field.
+        onRequest(runtime, socket, { event: "getTags", args: NoArguments }, () => Effect.succeed({ list: [tag] }));
+        onRequest(runtime, socket, { event: "getTags", args: NoArguments }, () =>
+            // @ts-expect-error -- A field that the page does not know.
+            Effect.succeed({ tags: [{ ...tag, extra: 1 }] })
+        );
+        onRequest(runtime, socket, { event: "getTags", args: Schema.Tuple([Schema.String]) }, () =>
+            // @ts-expect-error -- An argument that the page does not send.
+            Effect.succeed({ tags: [tag] })
+        );
+        // @ts-expect-error -- An event that the page does not know.
+        onRequest(runtime, socket, { event: "getTag", args: NoArguments }, () => Effect.succeed({ tags: [tag] }));
+        // @ts-expect-error -- An event that has a reply.
+        onNotice(runtime, socket, { event: "getTags", args: NoArguments, module: "tags" }, () => Effect.void);
+        onOpenRequest(runtime, socket, { event: "needSetup", count: 0 }, () => Effect.succeed(true));
+        // @ts-expect-error -- Another type of reply.
+        onOpenRequest(runtime, socket, { event: "needSetup", count: 0 }, () => Effect.succeed("yes"));
+    };
+    expect(register).toBeFunction();
+});

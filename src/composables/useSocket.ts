@@ -1,81 +1,61 @@
-// @ts-nocheck
 import { useToast } from "vue-toastification";
 import dayjs from "dayjs";
 import { createNativeWebSocket } from "@/util/native-websocket-client";
 import { i18n } from "@/i18n";
 import { router } from "@/router";
+import type { AppState } from "@/stores/app-state";
 import { getDevBaseURL } from "@/util/dev-base-url";
 import { getToastSuccessTimeout, getToastErrorTimeout } from "@/util-frontend";
+import type { Answer, Monitor, RequestName, Requests, ServerEvents } from "@/wire/events";
 
 const toast = useToast();
 
-let socket;
-
-/**
- * Resolve WebSocket server URL for the current environment.
- * @returns {string | undefined} Socket server URL
- */
-export function resolveSocketUrl() {
-    return getDevBaseURL() || undefined;
+/** The events of the connection itself, which the socket client reports. */
+interface ConnectionEvents {
+    connect: [];
+    /** Some browsers say what went wrong. */
+    connect_error: [Event & { message?: string }];
+    disconnect: [];
 }
 
-/**
- * Get current socket instance.
- * @returns {object | undefined} Current socket
- */
+type PageEvents = ConnectionEvents & ServerEvents;
+
+/** The socket client with the events that the page and the server know. */
+interface PageSocket {
+    on<Name extends keyof PageEvents>(event: Name, handler: (...args: PageEvents[Name]) => void): void;
+    emit<Name extends RequestName>(
+        event: Name,
+        ...args: [...args: Requests[Name]["args"], reply?: (answer: Answer<Name>) => void]
+    ): void;
+    request<Name extends RequestName>(
+        event: Name,
+        args: Requests[Name]["args"]
+    ): Promise<{ reply: Answer<Name> } | { lost: "unsent" | "unanswered" }>;
+}
+
+interface SocketStore extends AppState {
+    storage(): Storage;
+    loginByToken(token: string): void;
+    assignMonitorUrlParser(monitors: Record<string, Monitor>): void;
+    clearData(): void;
+}
+
+/** The app opens it before it shows any component. */
+let socket: PageSocket;
+
+/** The current connection. */
 export function getSocket() {
     return socket;
 }
 
-/**
- * Emit an event on the current socket.
- * @param {string} event Event name
- * @param {...any} args Event arguments
- * @returns {void}
- */
-export function socketEmit(event, ...args) {
-    socket.emit(event, ...args);
-}
+/** Sends an event, or keeps it until there is a connection. */
+export const socketEmit: PageSocket["emit"] = (event, ...args) => socket.emit(event, ...args);
 
-/**
- * Send a request that ends with the reply, or when the connection is lost.
- * @param {string} event Event name
- * @param {Array<unknown>} args Event arguments
- * @returns {Promise<object>} The reply, or how the request was lost
- */
-export function socketRequest<R>(
-    event: string,
-    args: Array<unknown>
-): Promise<{ reply: R } | { lost: "unsent" | "unanswered" }> {
-    return socket.request(event, args);
-}
+/** Sends a request that ends with the reply, or when the connection is lost. */
+export const socketRequest: PageSocket["request"] = (event, args) => socket.request(event, args);
 
-/**
- * Register an event handler on the current socket.
- * @param {string} event Event name
- * @param {Function} handler Event handler
- * @returns {void}
- */
-export function socketOn(event, handler) {
-    socket.on(event, handler);
-}
-
-/**
- * Disconnect the current socket.
- * @returns {void}
- */
-export function disconnectSocket() {
-    if (socket) {
-        socket.disconnect();
-    }
-}
-
-/**
- * Register all socket event handlers on the app store.
- * @param {object} store Pinia app store
- * @returns {void}
- */
-function registerSocketHandlers(store) {
+/** Keeps the app store up to date with what the server sends. */
+function registerSocketHandlers(store: SocketStore) {
     const t = i18n.global.t;
 
     socket.on("info", (info) => {
@@ -263,17 +243,14 @@ function registerSocketHandlers(store) {
     });
 }
 
-/**
- * Initialize connection to socket server.
- * @param {object} store Pinia app store
- * @returns {void}
- */
-export function initSocket(store) {
+/** Opens the connection to the server, once. */
+export function initSocket(store: SocketStore) {
     if (store.socket.initedSocketIO) {
         return;
     }
 
     store.socket.initedSocketIO = true;
-    socket = createNativeWebSocket(resolveSocketUrl());
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The client passes on whatever arrives. The server checks its events against the same types.
+    socket = createNativeWebSocket(getDevBaseURL() || undefined) as PageSocket;
     registerSocketHandlers(store);
 }

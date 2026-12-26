@@ -9,11 +9,13 @@ import { layerLoggingWith } from "@/server/services/logging";
 import {
     checkSameClient,
     legacyRequest,
-    onNotice,
-    onOpenRequest,
-    onRequest,
+    onNotice as onKnownNotice,
+    onRequest as onKnownRequest,
     RequestRefused,
 } from "@/server/socket-session";
+import { anyEvent } from "@/../test/backend-test/any-event";
+
+const { onNotice, onOpenRequest, onRequest } = anyEvent;
 
 class Answers extends Context.Service<Answers, { readonly text: string }>()("test/Answers") {}
 
@@ -165,9 +167,9 @@ describe("an event with a reply", () => {
         const { runtime, socket } = start();
         const register = () => {
             // @ts-expect-error -- The arguments of an event must have a schema.
-            onRequest(runtime, socket, { event: "ask" }, () => Effect.succeed({}));
+            onKnownRequest(runtime, socket, { event: "getTags" }, () => Effect.succeed({ tags: [] }));
             // @ts-expect-error -- The same for an event without a reply.
-            onNotice(runtime, socket, { event: "ask", module: "asked" }, () => Effect.void);
+            onKnownNotice(runtime, socket, { event: "cloudflared_join", module: "asked" }, () => Effect.void);
         };
         expect(register).toBeFunction();
     });

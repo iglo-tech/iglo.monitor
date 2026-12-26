@@ -1,4 +1,5 @@
 import { socketRequest } from "@/composables/useSocket";
+import type { Answer, RequestName, Requests } from "@/wire/events";
 
 /** What the user can do if nobody knows whether the server carried out the request. */
 const lostMessages = {
@@ -12,30 +13,30 @@ const lostMessages = {
     newPassword: "connectionLostNewPassword",
 };
 
+/** What every reply of a form has. */
 export interface Reply {
     ok: boolean;
     msg?: string;
     msgi18n?: boolean;
     /** The connection was lost before the reply. `msg` says what to do. */
     lost?: boolean;
-    /** The new tag, in the reply to `addTag`. */
-    tag?: { id: number };
-    /** The new login, in the replies to `login` and `changePassword`. */
-    token?: string;
 }
+
+type Lost = Required<Reply> & { ok: false; lost: true };
 
 /**
  * Sends a request of a form and always ends, so that the form can be used again: with the reply of the server, or with
  * a refusal if the connection is lost. Without a connection nothing is sent, also not later.
  */
-export async function request(
-    event: string,
-    args: Array<unknown>,
+export async function request<Name extends RequestName>(
+    event: Name,
+    args: Requests[Name]["args"],
     afterLoss: keyof typeof lostMessages
-): Promise<Reply> {
-    const result = await socketRequest<Reply>(event, args);
+): Promise<(Answer<Name> & { lost?: undefined }) | Lost> {
+    const result = await socketRequest(event, args);
     if ("reply" in result) {
-        return result.reply;
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The server never sends `lost`.
+        return result.reply as Answer<Name> & { lost?: undefined };
     }
     const msg = lostMessages[result.lost === "unsent" ? "repeat" : afterLoss];
     return { ok: false, lost: true, msg, msgi18n: true };

@@ -59,3 +59,10 @@ src/server/monitor-types/manual.ts
 src/server/monitor-types/group.ts
 src/server/monitor-conditions
 src/server/alert-details.ts
+src/wire
+src/composables/requests.ts
+src/composables/useSocket.ts
+src/stores/app-state.ts
+src/util/dev-base-url.ts
+src/util/event-emitter.ts
+src/util/native-websocket-client.ts
