@@ -6,10 +6,6 @@ function registerDatabaseTemplate(templatePath: string) {
 }
 
 function getEmbeddedDatabaseTemplatePath() {
-    if (!embeddedDatabaseTemplatePath) {
-        throw new Error("Compiled database template was not registered.");
-    }
-
     return embeddedDatabaseTemplatePath;
 }
 

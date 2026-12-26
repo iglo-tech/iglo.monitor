@@ -11,16 +11,14 @@ import { getRuntimeInfo, isBunRuntime } from "@/server/runtime";
 import { parseArgs, redactArgs } from "@/server/args";
 import { sleep } from "@/util/sleep";
 import { log, writeAlways } from "@/server/logger";
-import { finishReplies } from "@/server/http-replies";
+import { HttpListener } from "@/server/http-listener";
 import { nodeEnv, removeOwnSettingsFromEnvironment, setEnvironmentDefaults } from "@/server/runtime-flags";
-import { createVersionChecker } from "@/server/check-version";
+import { VersionChecker } from "@/server/check-version";
 import { version } from "@/package-meta";
 import { SQLiteStore } from "@/server/sqlite-store";
 import { Settings } from "@/server/settings";
 
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
-import { listenWithBunServe } from "@/server/bun-http-server";
-import { ListenerTls } from "@/server/listener-tls";
 import { Notifications } from "@/server/notifications/notifications";
 import { AuthLimits } from "@/server/services/auth-limits";
 import { Tunnel } from "@/server/services/tunnel";
@@ -97,12 +95,11 @@ const appRuntime = makeAppRuntime(args, {
 const settings = new Settings(appRuntime);
 const phases = Promise.withResolvers();
 runApp(appRuntime, phases.promise);
-const { config, dataPaths, tls, recordError, io } = await appRuntime
+const { config, dataPaths, recordError, io } = await appRuntime
     .runPromise(
         Effect.all({
             config: AppConfig,
             dataPaths: DataDirectory.useSync(({ paths }) => paths),
-            tls: ListenerTls.useSync(({ options }) => options),
             recordError: makeRecordError,
             io: Realtime.useSync(({ adapter }) => adapter),
         })
@@ -140,11 +137,10 @@ const server = new IgloMonitorServer(
 const databaseMaintenance = new DatabaseMaintenanceCoordinator(appRuntime);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const monitors = new MonitorLifecycleClient(appRuntime);
-const versionChecker = createVersionChecker(settings, config.pretendUpdateExists);
 // oxlint-disable-next-line iglo/no-global-state -- Legacy composition root, until #118 sweeps what the rewrites leave.
 const backgroundJobs = new BackgroundJobs(
     () => server.getTimezone(),
-    (timezone) => scheduleBackgroundJobs(store, databaseMaintenance, timezone, appRuntime)
+    (timezone) => scheduleBackgroundJobs(databaseMaintenance, timezone, appRuntime)
 );
 server.backgroundJobs = backgroundJobs;
 
@@ -155,7 +151,7 @@ log.debug("server", "Importing Web-Push");
 log.debug("server", "Importing Database");
 log.debug("server", "Importing Background Jobs");
 
-const { hostname, port } = config;
+const { hostname } = config;
 
 if (hostname) {
     log.info("server", "Custom hostname: " + hostname);
@@ -181,7 +177,7 @@ async function startServer() {
         // Public Socket API
         // ***************************
 
-        const { logInAutomatically } = authSocketHandler(socket, appRuntime, server, io, settings, versionChecker);
+        const { logInAutomatically } = authSocketHandler(socket, appRuntime, server, io, settings);
 
         // ***************************
         // Auth Only API
@@ -190,7 +186,7 @@ async function startServer() {
         twoFactorSocketHandler(socket, appRuntime, server);
         monitorSocketHandler(socket, store, appRuntime, server, dataPaths.screenshotDir);
         tagSocketHandler(socket, appRuntime, server);
-        settingsSocketHandler(socket, appRuntime, io, server, settings, versionChecker);
+        settingsSocketHandler(socket, appRuntime, io, server, settings);
         notificationSocketHandler(socket, appRuntime, io, server, server.notificationProviderRegistry);
         clearSocketHandler(socket, appRuntime, io);
 
@@ -201,7 +197,7 @@ async function startServer() {
         maintenanceSocketHandler(socket, appRuntime, io);
         apiKeySocketHandler(socket, appRuntime, io);
         remoteBrowserSocketHandler(socket, appRuntime, io, server);
-        generalSocketHandler(socket, appRuntime, server, settings, versionChecker);
+        generalSocketHandler(socket, appRuntime, server, settings);
         chartSocketHandler(socket, appRuntime);
 
         log.debug("server", "added all socket handlers");
@@ -252,16 +248,7 @@ async function startServer() {
               })
             : undefined;
 
-    listenWithBunServe({
-        server,
-        databaseMaintenance,
-        appRuntime,
-        hostname,
-        port,
-        tls,
-        disableFrameSameOrigin: config.disableFrameSameOrigin,
-        answerSnapshot,
-    });
+    await appRuntime.runPromise(HttpListener.use((listener) => listener.listen(answerSnapshot)));
 }
 
 /**
@@ -281,7 +268,7 @@ async function startBackgroundWork(stopping: AbortSignal) {
         return;
     }
 
-    versionChecker.start();
+    await appRuntime.runPromise(VersionChecker.use(({ start }) => start));
 
     // Start cloudflared at the end if configured
     await appRuntime.runPromise(Tunnel.use(({ startAutomatically }) => startAutomatically));
@@ -320,22 +307,21 @@ const stopSteps = [
     },
     () => sleep(2000),
     async () => backgroundJobs.stop(),
-    async () => versionChecker.stop(),
     async () => {
         // Maintenance needs the services to recover, and a reply may go through the tunnel.
         const complete = await appRuntime.runPromise(
-            finishReplies(server.bunHttpServer, async () => {
-                await databaseMaintenance.finish();
-                io.disconnectAll();
-            })
+            HttpListener.use((listener) =>
+                listener.finish(async () => {
+                    await databaseMaintenance.finish();
+                    io.disconnectAll();
+                })
+            )
         );
         if (!complete) {
             log.warn("server", "Some clients did not finish their request or read their reply in time");
         }
     },
-    async () => {
-        void server.bunHttpServer?.stop(true);
-    },
+    () => appRuntime.runPromise(HttpListener.use(({ close }) => close)),
 ];
 
 // Catch unexpected errors here
