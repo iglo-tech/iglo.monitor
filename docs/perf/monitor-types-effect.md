@@ -18,16 +18,16 @@ medians. CPU includes the `ping` program.
 | snmp      |            0.19 |           0.30 |                0.159 |               0.196 |
 | websocket |            0.08 |           0.17 |                0.133 |               0.182 |
 
-- **A check of a light type costs 0.06 to 0.11 ms more CPU**, about twice as much as before for the check alone. A
-  whole check in the server, with its database work, was about 0.9 ms
+- **A check of a light type costs 0.06 to 0.11 ms more CPU**, 1.6 to 2.1 times as much as before for the check alone.
+  A whole check in the server, with its database work, was about 0.9 ms
   ([the check of a monitor](effect-runtime.md#the-check-of-a-monitor-112)).
-- **This is probably the upper side.** In the server, the old classes already ran inside Effect, which "before" here
-  does not have.
+- **Running through Effect is part of the change, not an artefact of the script.** Before #609 the server called the
+  check of a class directly. Now it runs each rewritten type with `runPromise`, as "after" does here.
 - **It is not the CPU figure of the [budget](effect-runtime.md#budget-for-stage-f)**, which is for 50 monitors with a
   1 s interval. Taken at face value, 50 of the light checks each second would add 0.3 to 0.55% of a core, a good part
   of the 0.5% that the budget allows for all of Stage F. The scheduler run of `compiled-pairs.ts` uses HTTP monitors,
   which are not rewritten yet, so it has to be measured when they are.
-- The duration that a monitor shows grows by less than 0.05 ms.
+- The median duration of the isolated checks rose by less than 0.05 ms in these runs.
 
 ## The executable and the idle server
 
@@ -40,7 +40,11 @@ medians. CPU includes the `ping` program.
 | Idle RSS (KiB)               | 63,558      | 64,388      | +748 (+644 to +952)              | −96 (−388 to +360)  |
 | Idle, anonymous memory (KiB) | 10,432      | 10,592      | +160 (+140 to +216)              | +16 (−4 to +40)     |
 
-Memory and size are far inside the budget. "After" also has the other changes on `main` between the two commits.
+- **This step adds 160 KiB of idle anonymous memory, and the total is close to the limit.** The
+  [budget](effect-runtime.md#budget-for-stage-f) is for all of Stage F: against its base of 6.5 MiB with a hard limit of
+  +4 MiB, idle anonymous memory may reach about 10.5 MiB, and "after" has 10.34 MiB. The executable shrank.
+- These runs are not on the base of the budget, `52750c2d`, so this is not the official comparison. That one follows.
+- "After" also has the other changes on `main` between the two commits.
 
 ## Method
 
@@ -48,4 +52,5 @@ Linux x64, Ryzen 5 5600 (6 cores, 12 threads), Bun 1.5.0, run alone on the host.
 one check: each process warms up with 200 checks and measures 1,000, ten at a time (ping: 50 and 200); CPU is read
 from `/proc/self/stat`, and the duration is the median of 50 more checks, one at a time. The DNS and SNMP stand-ins
 answer over UDP. The memory of those processes is not listed, because it mostly shows which modules each side of the
-script imports. Raw data of the start: [startup](monitor-types-effect-startup.ndjson).
+script imports. [Script and output of the single checks](monitor-types-effect-checks.md); the single rounds were not kept.
+Raw data of the start: [startup](monitor-types-effect-startup.ndjson).
