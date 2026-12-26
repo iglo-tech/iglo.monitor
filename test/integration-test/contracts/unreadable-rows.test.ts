@@ -239,3 +239,38 @@ test.concurrent("a recurring maintenance without readable times does not run, un
         expect(await reader.request("deleteMaintenance", ids[1])).toMatchObject({ ok: true });
     });
 });
+
+test.concurrent("conditions with too many nested groups stop only their own monitor", async () => {
+    const { server, client } = await ContractServer.startWithAdmin();
+    const add = async (values: Fields) =>
+        number(record(await client.request("add", monitorPayload({ interval: 3600, ...values }))).monitorID);
+    await server.during(async () => {
+        const deep = await add({ type: "dns", hostname: "monitored.test", dns_resolve_type: "A", active: false });
+        const usual = await add({ type: "manual", manual_status: 1 });
+        const levels = 100_000;
+        const conditions = `${'[{"type":"group","children":'.repeat(levels)}[]${"}]".repeat(levels)}`;
+        await server.restart(() => {
+            write(
+                server,
+                "DELETE FROM heartbeat",
+                `UPDATE monitor SET active = 1, conditions = '${conditions}' WHERE id = ${deep}`
+            );
+        });
+
+        const reader = await server.connect();
+        await reader.login();
+        const [list] = await reader.next(0, "monitorList");
+        expect(record(record(list)[deep])).toMatchObject({ conditions: null, unreadableSettings: ["conditions"] });
+        expect(record(record(list)[usual])).toMatchObject({ conditions: [] });
+        const beats = () => server.query("SELECT monitor_id, status, msg FROM heartbeat ORDER BY monitor_id");
+        await until(() => beats().length === 2, "a monitor has no heartbeat");
+        expect(beats()).toMatchObject([
+            {
+                monitor_id: deep,
+                status: 0,
+                msg: "Not checked: the stored conditions cannot be read. Edit the monitor.",
+            },
+            { monitor_id: usual, status: 1 },
+        ]);
+    });
+});

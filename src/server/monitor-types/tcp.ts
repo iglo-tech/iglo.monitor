@@ -4,6 +4,7 @@
  * TLS Alert codes as defined in RFC 5246 and RFC 8446
  * @see https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-6
  */
+import { observeUntil } from "@/server/certificate-observer";
 import { CheckError, checkError } from "@/server/connection-error";
 import { MonitorType } from "@/server/monitor-types/monitor-type";
 import { UP, PING_GLOBAL_TIMEOUT_DEFAULT } from "@/constants";
@@ -138,17 +139,18 @@ class TCPMonitorType extends MonitorType {
     /**
      * @inheritdoc
      */
-    async check(monitor, heartbeat, server) {
+    async check(monitor, heartbeat, server, _heartbeatData?, signal?: AbortSignal) {
+        const certificates = observeUntil(server.certificates, signal);
         const expectedTlsAlert = monitor.expected_tls_alert;
 
         // If expecting a TLS alert, use TLS connection with alert detection
         if (expectedTlsAlert && expectedTlsAlert !== "none") {
-            await this.checkTlsAlert(monitor, heartbeat, expectedTlsAlert, server);
+            await this.checkTlsAlert(monitor, heartbeat, expectedTlsAlert, { certificates });
             return;
         }
 
         // Standard TCP check
-        await this.checkTcp(monitor, heartbeat, server);
+        await this.checkTcp(monitor, heartbeat, { certificates });
     }
 
     /**

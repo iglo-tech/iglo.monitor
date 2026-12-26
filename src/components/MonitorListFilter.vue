@@ -203,6 +203,31 @@ export default {
 
             return num;
         },
+        /**
+         * The chosen tags that no monitor has, because they may be deleted.
+         * @this {{ filterState: { tags?: Array<number> | null }, appStore: { monitorListReceived: boolean, monitorList: Record<number, { tags: Array<{ tag_id: number }> }> } }}
+         * @returns {string} Their IDs
+         */
+        unusedTagFilter() {
+            const { monitorList, monitorListReceived } = this.appStore;
+            if (!monitorListReceived) {
+                return "";
+            }
+            const used = new Set(Object.values(monitorList).flatMap(({ tags }) => tags.map((tag) => tag.tag_id)));
+            return (this.filterState.tags ?? []).filter((id) => !used.has(id)).join();
+        },
+    },
+    watch: {
+        /**
+         * @this {{ getExistingTags: () => void }}
+         * @param {string} ids Chosen tags without a monitor
+         * @returns {void}
+         */
+        unusedTagFilter(ids) {
+            if (ids !== "") {
+                this.getExistingTags();
+            }
+        },
     },
     mounted() {
         this.getExistingTags();
@@ -261,12 +286,29 @@ export default {
                 status: null,
             });
         },
+        /**
+         * @this {{ tagsList: Array<{ id: number }>, dropDeletedTags: () => void, appStore: { getSocket: () => { emit: (event: string, callback: (res: { ok: boolean, tags: Array<{ id: number }> }) => void) => void } } }}
+         * @returns {void}
+         */
         getExistingTags() {
             this.appStore.getSocket().emit("getTags", (res) => {
                 if (res.ok) {
                     this.tagsList = res.tags;
+                    this.dropDeletedTags();
                 }
             });
+        },
+        /**
+         * A deleted tag cannot be unticked, and no monitor would match it.
+         * @this {{ filterState: { tags?: Array<number> | null }, tagsList: Array<{ id: number }>, $emit: (event: string, filter: object) => void }}
+         * @returns {void}
+         */
+        dropDeletedTags() {
+            const chosen = this.filterState.tags ?? [];
+            const tags = chosen.filter((id) => this.tagsList.some((tag) => tag.id === id));
+            if (tags.length < chosen.length) {
+                this.$emit("updateFilter", { ...this.filterState, tags: tags.length > 0 ? tags : null });
+            }
         },
         getTaggedMonitorCount(tag) {
             return Object.values(this.appStore.monitorList).filter((monitor) => {

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import * as Effect from "effect/Effect";
+import { withMonitorLifecycle } from "@/../test/monitor-lifecycle";
 import { unusedDataPaths } from "@/../test/app-config";
 import { apiKeySocketHandler } from "@/server/socket-handlers/api-key-socket-handler";
 import { dockerSocketHandler } from "@/server/socket-handlers/docker-socket-handler";
@@ -116,7 +118,8 @@ beforeEach(async () => {
     ] as const) {
         expect(await tab.loginAs(account)).toEqual({ ok: true });
     }
-    proxySocketHandler(client.socket, repositories, realtime, server, { loaded: async () => [] });
+    const runtime = withMonitorLifecycle(repositories, { loaded: Effect.succeed([]) });
+    proxySocketHandler(client.socket, runtime, realtime, server);
     dockerSocketHandler(client.socket, repositories, realtime, unusedDataPaths.dockerTlsDir);
     remoteBrowserSocketHandler(client.socket, repositories, realtime, server);
     apiKeySocketHandler(client.socket, repositories, realtime);

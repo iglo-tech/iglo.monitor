@@ -103,13 +103,14 @@ test.describe("Maintenance", () => {
         await expect(page.locator(".multiselect__tag")).toHaveText(monitorName);
         await page.evaluate(() => {
             const socket = window.app._vnode.component.proxy.appStore.getSocket();
-            const emit = socket.emit.bind(socket);
-            socket.emit = (event, ...args) => {
-                if (event === "editMaintenance") {
-                    window.__maintenanceSubmitCallback = args.at(-1);
-                    return socket;
+            const request = socket.request.bind(socket);
+            socket.request = (event, args) => {
+                if (event !== "editMaintenance") {
+                    return request(event, args);
                 }
-                return emit(event, ...args);
+                return new Promise((resolve) => {
+                    window.__maintenanceSubmitCallback = (reply) => resolve({ reply });
+                });
             };
         });
         await page.locator("#monitor-submit-btn").click();

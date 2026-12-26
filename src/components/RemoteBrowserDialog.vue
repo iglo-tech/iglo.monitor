@@ -1,6 +1,12 @@
 <template>
     <form @submit.prevent="submit">
-        <div ref="modal" class="modal fade" tabindex="-1" data-bs-backdrop="static">
+        <div
+            ref="modal"
+            class="modal fade"
+            tabindex="-1"
+            data-bs-backdrop="static"
+            v-on="{ 'hide.bs.modal': () => opening++ }"
+        >
             <div class="modal-dialog">
                 <div class="modal-content">
                     <div class="modal-header">
@@ -72,6 +78,7 @@
 </template>
 
 <script>
+import { request } from "@/composables/requests";
 import { createModalPreservingFocus } from "@/util/modal-focus";
 import Confirm from "@/components/Confirm.vue";
 
@@ -85,6 +92,8 @@ export default {
         return {
             modal: null,
             processing: false,
+            /** Changes when the dialog opens or closes, so that a late reply leaves alone what the user did after it. */
+            opening: 0,
             id: null,
             remoteBrowser: {
                 name: "",
@@ -98,6 +107,31 @@ export default {
         this.modal = createModalPreservingFocus(this.$refs.modal);
     },
     methods: {
+        /**
+         * Unlocks the form, unless the dialog was closed or opened again since the request.
+         * @param {number} opening The opening that sent the request
+         * @returns {boolean} Whether the dialog still shows what was sent
+         */
+        unlock(opening) {
+            const isCurrent = opening === this.opening;
+            if (isCurrent) {
+                this.processing = false;
+            }
+            return isCurrent;
+        },
+
+        /**
+         * Unlocks the form after a reply, and closes it if the request succeeded.
+         * @param {number} opening The opening that sent the request
+         * @param {import("@/composables/requests").Reply} res Reply to the request
+         * @returns {void}
+         */
+        finish(opening, res) {
+            if (this.unlock(opening) && res.ok) {
+                this.modal.hide();
+            }
+        },
+
         /**
          * Confirm deletion of docker host
          * @returns {void}
@@ -113,6 +147,8 @@ export default {
          * @returns {void}
          */
         show(remoteBrowserID) {
+            this.opening++;
+            this.processing = false;
             if (remoteBrowserID) {
                 let found = false;
 
@@ -145,19 +181,15 @@ export default {
          * @returns {void}
          */
         submit() {
+            const { id, opening } = this;
             this.processing = true;
-            this.appStore.getSocket().emit("addRemoteBrowser", this.remoteBrowser, this.id, (res) => {
+            request("addRemoteBrowser", [this.remoteBrowser, id], id ? "repeat" : "add").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
-
-                if (res.ok) {
-                    this.modal.hide();
-
-                    // Emit added event, doesn't emit edit.
-                    if (!this.id) {
-                        this.$emit("added", res.id);
-                    }
+                // Emit added event, doesn't emit edit. The form selects the entry, unless the user has moved on.
+                if (res.ok && !id && opening === this.opening) {
+                    this.$emit("added", res.id);
                 }
+                this.finish(opening, res);
             });
         },
 
@@ -166,10 +198,11 @@ export default {
          * @returns {void}
          */
         test() {
+            const { opening } = this;
             this.processing = true;
-            this.appStore.getSocket().emit("testRemoteBrowser", this.remoteBrowser, (res) => {
+            request("testRemoteBrowser", [this.remoteBrowser], "repeat").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
+                this.unlock(opening);
             });
         },
 
@@ -178,14 +211,11 @@ export default {
          * @returns {void}
          */
         deleteDockerHost() {
+            const { id, opening } = this;
             this.processing = true;
-            this.appStore.getSocket().emit("deleteRemoteBrowser", this.id, (res) => {
+            request("deleteRemoteBrowser", [id], "repeat").then((res) => {
                 this.appStore.toastRes(res);
-                this.processing = false;
-
-                if (res.ok) {
-                    this.modal.hide();
-                }
+                this.finish(opening, res);
             });
         },
     },

@@ -5,6 +5,8 @@ import { createManualMonitor, login, openFromDetails, restoreSqliteSnapshot } fr
 
 const gone = "“old tag” was selected here, but it no longer exists.";
 
+const list = (page: Page) => page.getByTestId("monitor-list").locator(".item");
+
 async function deleteTagElsewhere(context: BrowserContext, name: string) {
     const otherTab = await context.newPage();
     await otherTab.goto("./settings/tags");
@@ -14,6 +16,46 @@ async function deleteTagElsewhere(context: BrowserContext, name: string) {
     await expect(row).toHaveCount(0);
     await otherTab.close();
 }
+
+test.describe("a tag that another client deletes", () => {
+    test("drops out of the filter of the monitor list", async ({ page, context }) => {
+        const errors: Array<string> = [];
+        page.on("console", (message) => {
+            if (message.type() === "error") {
+                errors.push(message.text());
+            }
+        });
+        await createManualMonitor(page, "untagged");
+        const filter = page.locator(".dropdown", { has: page.locator(".tags-dropdown-scroll") });
+        const button = filter.locator("button");
+        const entries = filter.locator(".dropdown-item");
+        await expect(list(page)).toHaveCount(2);
+        await button.click();
+        await entries.filter({ hasText: "old tag" }).click();
+        await expect(list(page)).toHaveCount(1);
+        await expect(button).toHaveText("old tag");
+
+        await deleteTagElsewhere(context, "old tag");
+        await expect(list(page)).toHaveCount(2);
+        await expect(button).toHaveText("Tags");
+        await button.click();
+        await expect(entries).toHaveText(["No tags found."]);
+        await expect(button).toHaveText("Tags");
+        expect(errors).toEqual([]);
+    });
+
+    test("can still be removed in an open form", async ({ page, context }) => {
+        await openFromDetails(page, "Edit");
+        await expect(formTags(page)).toHaveText(["old tag"]);
+        await deleteTagElsewhere(context, "old tag");
+        await formTags(page).locator(".btn-remove").click();
+        await page.getByTestId("save-button").click();
+        await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+        await expect(page.getByTestId("save-button")).toBeEnabled();
+        await expect(page.getByText("The monitor does not have this tag.")).toHaveCount(0);
+        await expect(formTags(page)).toHaveCount(0);
+    });
+});
 
 async function chooseTag(page: Page, name: string) {
     await page.getByTestId("add-tag-button").click();
@@ -127,7 +169,7 @@ test("a save can be repeated if the connection is lost during the tag check", as
     state.next = "lost";
     await page.getByTestId("save-button").click();
     await expect(
-        page.locator(".Vue-Toastification__toast", { hasText: "Lost connection to the socket server." })
+        page.locator(".Vue-Toastification__toast", { hasText: "The connection was lost. Try again." })
     ).toBeVisible();
     await expect(page.getByTestId("save-button")).toBeEnabled();
 
@@ -173,7 +215,7 @@ test("a retry after a lost tag check saves the group and the monitor as they wer
     state.next = "lost";
     await page.getByTestId("save-button").click();
     await expect(
-        page.locator(".Vue-Toastification__toast", { hasText: "Lost connection to the socket server." })
+        page.locator(".Vue-Toastification__toast", { hasText: "The connection was lost. Try again." })
     ).toBeVisible();
     await expect(page.getByTestId("save-button")).toBeEnabled();
     await expect(page.locator(".lost-connection")).toBeVisible();

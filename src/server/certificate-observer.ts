@@ -16,11 +16,11 @@ type Runtime = { runPromise<A, E>(effect: Effect.Effect<A, E, MonitorCertificate
 /** The certificates for code that still works with promises. */
 export interface CertificateObserver {
     /** See `MonitorCertificates.observe`. */
-    observe(monitor: CertificateMonitor, info: SeenCertificate["info"]): Promise<void>;
+    observe(monitor: CertificateMonitor, info: SeenCertificate["info"], isStopped?: () => boolean): Promise<void>;
 }
 
 export const makeCertificateObserver = (runtime: Runtime): CertificateObserver => ({
-    observe: (monitor, info) =>
+    observe: (monitor, info, isStopped) =>
         runtime.runPromise(
             MonitorCertificates.use((certificates) =>
                 certificates.observe({
@@ -28,8 +28,30 @@ export const makeCertificateObserver = (runtime: Runtime): CertificateObserver =
                     monitorName: monitor.name,
                     address: monitor.url,
                     info,
+                    isStopped,
                     wantsNotices: !monitor.getIgnoreTls() && monitor.isEnabledExpiryNotification(),
                 })
             )
         ),
+});
+
+/**
+ * Once the signal has aborted, what a check still reads is neither stored nor announced, and no notice follows. The abort
+ * also ends the wait for a notice that is under way, which goes on unheard.
+ */
+export const observeUntil = (certificates: CertificateObserver, signal?: AbortSignal): CertificateObserver => ({
+    observe: (monitor, info) => {
+        if (!signal) {
+            return certificates.observe(monitor, info);
+        }
+        if (signal.aborted) {
+            return Promise.resolve();
+        }
+        const aborted = Promise.withResolvers<void>();
+        const abort = () => aborted.resolve();
+        signal.addEventListener("abort", abort, { once: true });
+        return Promise.race([certificates.observe(monitor, info, () => signal.aborted), aborted.promise]).finally(() =>
+            signal.removeEventListener("abort", abort)
+        );
+    },
 });

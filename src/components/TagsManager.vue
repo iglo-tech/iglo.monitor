@@ -181,6 +181,7 @@
 <script>
 import { createModalPreservingFocus } from "@/util/modal-focus";
 import VueMultiselect from "vue-multiselect";
+import { request } from "@/composables/requests";
 import { splitDeletedTags } from "@/util/deleted-tags";
 import { colorOptions } from "@/util-frontend";
 import Tag from "@/components/Tag.vue";
@@ -232,6 +233,12 @@ export default {
             newTags: [],
             /** @type {Tag[]} */
             deleteTags: [],
+            /** Whether the last save lost its connection, so that one of the changes may be stored already. */
+            isRetry: false,
+            /** @type {number | null} The monitor of the last save */
+            savedMonitorId: null,
+            /** @type {Tag[]} The new tags that this monitor has already */
+            storedTags: [],
             /** @type {string[]} Names of the chosen tags that were deleted before the save */
             goneTags: [],
             /**
@@ -472,40 +479,6 @@ export default {
             };
         },
         /**
-         * Add a tag asynchronously
-         * @param {object} newTag Object representing new tag to add
-         * @returns {Promise<{ ok: boolean, msg?: string, tag?: { id: number } }>} Server reply
-         */
-        addTagAsync(newTag) {
-            return new Promise((resolve) => {
-                this.appStore.getSocket().emit("addTag", newTag, resolve);
-            });
-        },
-        /**
-         * Add a tag to a monitor asynchronously
-         * @param {number} tagId ID of tag to add
-         * @param {number} monitorId ID of monitor to add tag to
-         * @param {string} value Value of tag
-         * @returns {Promise<{ ok: boolean, msg?: string }>} Server reply
-         */
-        addMonitorTagAsync(tagId, monitorId, value) {
-            return new Promise((resolve) => {
-                this.appStore.getSocket().emit("addMonitorTag", tagId, monitorId, value, resolve);
-            });
-        },
-        /**
-         * Delete a tag from a monitor asynchronously
-         * @param {number} tagId ID of tag to remove
-         * @param {number} monitorId ID of monitor to remove tag from
-         * @param {string} value Value of tag
-         * @returns {Promise<{ ok: boolean, msg?: string }>} Server reply
-         */
-        deleteMonitorTagAsync(tagId, monitorId, value) {
-            return new Promise((resolve) => {
-                this.appStore.getSocket().emit("deleteMonitorTag", tagId, monitorId, value, resolve);
-            });
-        },
-        /**
          * Handle pressing Enter key when inside the modal
          * @returns {void}
          */
@@ -516,7 +489,7 @@ export default {
         },
         /**
          * Drops the chosen tags that were deleted meanwhile and names them in the form.
-         * @this {{ appStore: { connectionErrorMsg: string, socket: { connected: boolean }, getSocket: () => { emit: (event: string, reply: (res: TagList) => void) => void } }, $watch: (source: () => boolean, onChange: () => void) => () => void, newTags: Array<Tag>, existingTags: Array<Tag>, goneTags: Array<string> }}
+         * @this {{ newTags: Array<Tag>, existingTags: Array<Tag>, goneTags: Array<string> }}
          * @returns {Promise<{ ok: boolean, msg?: string, goneNames: Array<string> }>} Their names, or why the tags could not be checked
          */
         async dropDeletedTags() {
@@ -524,27 +497,8 @@ export default {
             if (this.newTags.every(({ id }) => id == null)) {
                 return { ok: true, goneNames: [] };
             }
-            const { appStore } = this;
             /** @type {TagList} */
-            const res = await new Promise((resolve) => {
-                const lost = () => resolve({ ok: false, msg: appStore.connectionErrorMsg, tags: [] });
-                if (!appStore.socket.connected) {
-                    lost();
-                    return;
-                }
-                // The reply is lost with the connection.
-                const unwatch = this.$watch(
-                    () => appStore.socket.connected,
-                    () => {
-                        unwatch();
-                        lost();
-                    }
-                );
-                appStore.getSocket().emit("getTags", (reply) => {
-                    unwatch();
-                    resolve(reply);
-                });
-            });
+            const res = await request("getTags", [], "repeat");
             if (!res.ok) {
                 return { ...res, goneNames: [] };
             }
@@ -555,19 +509,47 @@ export default {
             return { ok: true, goneNames };
         },
         /**
-         * Submit the form data. A change is dropped once it is stored, and a failed one does not stop the others.
+         * Submit the form data. A change is dropped once it is stored, and a refused one does not stop the others.
+         * @this {{ processing: boolean, isRetry: boolean, savedMonitorId: number | null, storedTags: Array<Tag>, sendChanges: (monitorId: number) => Promise<import("@/composables/requests").Reply | null>, getExistingTags: () => void, appStore: { toastRes: (res: object) => void } }}
          * @param {number} monitorId ID of monitor this change affects
-         * @returns {Promise<void>}
+         * @returns {Promise<boolean>} False if the connection was lost, so that the form still has changes to send
          */
         async submit(monitorId) {
-            console.log(`Submitting tag changes for monitor ${monitorId}...`);
             this.processing = true;
-
+            if (monitorId !== this.savedMonitorId) {
+                this.savedMonitorId = monitorId;
+                this.storedTags = [];
+                this.isRetry = false;
+            }
+            const lost = await this.sendChanges(monitorId);
+            this.processing = false;
+            this.isRetry = lost !== null;
+            if (lost) {
+                this.appStore.toastRes(lost);
+                return false;
+            }
+            this.getExistingTags();
+            return true;
+        },
+        /**
+         * @this {{ isRetry: boolean, markStored: (tag: Tag) => void, newTags: Array<Tag>, deleteTags: Array<Tag>, appStore: { monitorList: Record<number, { tags?: Array<Tag> }>, toastRes: (res: object) => void, toastError: (msg?: string) => void } }}
+         * @param {number} monitorId ID of monitor this change affects
+         * @returns {Promise<import("@/composables/requests").Reply | null>} What to tell the user if the connection was lost
+         */
+        async sendChanges(monitorId) {
+            // The save of the monitor, which comes first, has brought its current tags.
+            const isOnMonitor = (/** @type {number | undefined} */ id, /** @type {string} */ value) =>
+                (this.appStore.monitorList[monitorId]?.tags ?? []).some(
+                    (tag) => tag.tag_id === id && tag.value === value
+                );
             for (const newTag of this.newTags) {
                 let tagId = newTag.id;
                 if (tagId == null) {
                     // Create a New Tag
-                    const created = await this.addTagAsync(newTag);
+                    const created = await request("addTag", [newTag], "add");
+                    if (created.lost) {
+                        return created;
+                    }
                     if (!created.ok || !created.tag) {
                         this.appStore.toastError(created.msg);
                         continue;
@@ -581,30 +563,62 @@ export default {
                     });
                 }
 
+                if (this.isRetry && isOnMonitor(tagId, newTag.value)) {
+                    this.markStored(newTag);
+                    continue;
+                }
+
                 // Assign tag to monitor
-                const assigned = await this.addMonitorTagAsync(tagId, monitorId, newTag.value);
+                const assigned = await request("addMonitorTag", [tagId, monitorId, newTag.value], "repeat");
+                if (assigned.lost) {
+                    return assigned;
+                }
                 if (!assigned.ok) {
                     this.appStore.toastRes(assigned);
                     continue;
                 }
-                this.newTags = this.newTags.filter((tag) => tag !== newTag);
+                this.markStored(newTag);
             }
 
             for (const deleteTag of this.deleteTags) {
-                const deleted = await this.deleteMonitorTagAsync(
-                    deleteTag.tag_id,
-                    deleteTag.monitor_id,
-                    deleteTag.value
-                );
+                const { tag_id: tagId, monitor_id: tagMonitorId, value } = deleteTag;
+                // Another client can have deleted the tag, or an earlier save removed it before its reply was lost.
+                if (this.appStore.monitorList[monitorId] && !isOnMonitor(tagId, value)) {
+                    this.deleteTags = this.deleteTags.filter((tag) => tag !== deleteTag);
+                    continue;
+                }
+                const deleted = await request("deleteMonitorTag", [tagId, tagMonitorId, value], "repeat");
+                if (deleted.lost) {
+                    return deleted;
+                }
                 if (!deleted.ok) {
                     this.appStore.toastError(deleted.msg);
                     continue;
                 }
                 this.deleteTags = this.deleteTags.filter((tag) => tag !== deleteTag);
             }
-
-            this.getExistingTags();
-            this.processing = false;
+            return null;
+        },
+        /**
+         * @this {{ newTags: Array<Tag>, storedTags: Array<Tag> }}
+         * @param {Tag} stored New tag that the monitor has now
+         * @returns {void}
+         */
+        markStored(stored) {
+            this.newTags = this.newTags.filter((tag) => tag !== stored);
+            this.storedTags.push(stored);
+        },
+        /**
+         * Chooses the stored tags again, because their monitor is gone.
+         * @this {{ newTags: Array<Tag>, storedTags: Array<Tag> }}
+         * @returns {void}
+         */
+        startAgain() {
+            const missing = this.storedTags.filter(
+                (stored) => !this.newTags.some((tag) => tag.id === stored.id && tag.value === stored.value)
+            );
+            this.newTags = [...missing, ...this.newTags];
+            this.storedTags = [];
         },
         /**
          * Clean up modal and restore scroll behavior

@@ -444,6 +444,7 @@
 </template>
 
 <script>
+import { request } from "@/composables/requests";
 import LockedWhileLoading from "@/components/LockedWhileLoading.vue";
 import NotFoundState from "@/components/NotFoundState.vue";
 import VueMultiselect from "vue-multiselect";
@@ -891,7 +892,7 @@ export default {
                     }
                 });
             } else {
-                this.appStore.getSocket().emit("editMaintenance", this.maintenance, relations, (res) => {
+                request("editMaintenance", [this.maintenance, relations], "repeat").then((res) => {
                     if (this.requestGeneration !== generation || this.$route.fullPath !== route) {
                         return;
                     }

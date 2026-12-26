@@ -68,6 +68,8 @@ interface DomainAlert {
     readonly monitorID: number;
     readonly days: number;
     readonly text: string;
+    /** Whether the check that found it due was given up. */
+    readonly isStopped: () => boolean;
 }
 
 const defaultLimits = [7, 14, 21];
@@ -123,9 +125,9 @@ export class DomainExpiry extends Context.Service<
         >;
         /**
          * Looks the domain of a monitor up at most once a day, and starts the alerts that are due, without waiting for
-         * them. A failure must not fail the check, so it is only logged.
+         * them. A failure must not fail the check, so it is only logged. Once `isStopped` is true, no alert starts.
          */
-        observe(monitor: WatchedMonitor): Effect.Effect<StartedAlerts>;
+        observe(monitor: WatchedMonitor, isStopped?: () => boolean): Effect.Effect<StartedAlerts>;
     }
 >()("iglo.monitor/services/DomainExpiry") {
     static readonly layerFromLegacy = ({ deliver }: LegacyAlerts) =>
@@ -220,10 +222,10 @@ export class DomainExpiry extends Context.Service<
 
                 const deliverOnce = Effect.fnUntraced(function* (
                     { id, config }: LinkedNotification,
-                    { domain, expiry, monitorID, days, text }: DomainAlert
+                    { domain, expiry, monitorID, days, text, isStopped }: DomainAlert
                 ) {
                     const alert = { domain, notificationID: id, days };
-                    if (yield* domains.wasAlerted(alert)) {
+                    if ((yield* domains.wasAlerted(alert)) || isStopped()) {
                         return;
                     }
                     yield* Effect.tryPromise({
@@ -277,7 +279,8 @@ export class DomainExpiry extends Context.Service<
                 const sendAlerts = Effect.fnUntraced(function* (
                     domain: string,
                     notifications: ReadonlyArray<LinkedNotification>,
-                    monitorID: number
+                    monitorID: number,
+                    isStopped: () => boolean
                 ) {
                     if (notifications.length === 0) {
                         yield* Effect.logDebug("No notification, no need to send domain notification");
@@ -301,6 +304,7 @@ export class DomainExpiry extends Context.Service<
                         domain,
                         expiry,
                         monitorID,
+                        isStopped,
                         days: Math.min(...reached),
                         text: `Domain name ${domainToUnicode(domain) || domain} will expire in ${daysRemaining} days`,
                     };
@@ -311,7 +315,7 @@ export class DomainExpiry extends Context.Service<
                     });
                 });
 
-                const watch = Effect.fnUntraced(function* (monitor: WatchedMonitor) {
+                const watch = Effect.fnUntraced(function* (monitor: WatchedMonitor, isStopped: () => boolean) {
                     const { domain, server } = yield* inspect(monitor);
                     const expiry = domain && (yield* lookUp(server, domain));
                     if (!domain || !expiry || !(yield* areGroupsActive(sqlite, monitor.id))) {
@@ -319,7 +323,7 @@ export class DomainExpiry extends Context.Service<
                         return noAlerts;
                     }
                     const notifications = yield* links.list(monitor.id);
-                    const alerts = yield* sendAlerts(domain, notifications, monitor.id).pipe(
+                    const alerts = yield* sendAlerts(domain, notifications, monitor.id, isStopped).pipe(
                         Effect.catchCause((cause) =>
                             Effect.logError(`Cannot send the domain alerts of ${monitor.name}:`, Cause.squash(cause))
                         ),
@@ -341,8 +345,8 @@ export class DomainExpiry extends Context.Service<
                             found && { expiry: dayjs.utc(found.expiry).toDate(), daysRemaining: found.daysRemaining }
                         );
                     }),
-                    observe: (monitor) =>
-                        watch(monitor).pipe(
+                    observe: (monitor, isStopped = () => false) =>
+                        watch(monitor, isStopped).pipe(
                             Effect.catchTags({
                                 DomainUnsupported: ({ message, meta }) =>
                                     Effect.as(

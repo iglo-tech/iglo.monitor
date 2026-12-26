@@ -38,6 +38,19 @@ export function socketEmit(event, ...args) {
 }
 
 /**
+ * Send a request that ends with the reply, or when the connection is lost.
+ * @param {string} event Event name
+ * @param {Array<unknown>} args Event arguments
+ * @returns {Promise<object>} The reply, or how the request was lost
+ */
+export function socketRequest<R>(
+    event: string,
+    args: Array<unknown>
+): Promise<{ reply: R } | { lost: "unsent" | "unanswered" }> {
+    return socket.request(event, args);
+}
+
+/**
  * Register an event handler on the current socket.
  * @param {string} event Event name
  * @param {Function} handler Event handler

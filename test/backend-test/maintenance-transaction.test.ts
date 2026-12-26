@@ -48,7 +48,7 @@ let service: Maintenances["Service"];
 let server: IgloMonitorServer;
 let handlers: Map<string, Handler>;
 let socket: Socket;
-let publishedTo: Array<number | null>;
+let publishedTo: Array<unknown>;
 
 const announce = async () => ({});
 
@@ -67,14 +67,12 @@ beforeEach(async () => {
     service = await repositories.runPromise(Maintenances);
     server = new IgloMonitorServer(store, settings, defaultAppConfig, dataPathsIn(directory), () => {}, repositories);
     publishedTo = [];
-    server.sendMaintenanceList = async ({ userID }: Pick<Socket, "userID">) => {
-        publishedTo.push(userID);
-        return {};
-    };
     server.sendMaintenanceListByUserID = announce;
     handlers = new Map();
     socket = { userID: 1, on: (event, handler) => handlers.set(event, handler) };
-    maintenanceSocketHandler(socket, repositories, server);
+    maintenanceSocketHandler(socket, repositories, {
+        to: (room) => ({ emit: () => publishedTo.push(room) }),
+    });
 });
 
 afterEach(async () => {
