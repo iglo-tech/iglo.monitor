@@ -28,3 +28,16 @@ exports[`group: a group without children is pending 1`] = `
   "status": 2,
 }
 `;
+
+exports[`gamedig: a game server that answers, one that fails, and a game that nobody knows 1`] = `
+{
+  "an unknown game": {
+    "msg": "Invalid game: chess",
+    "status": 0,
+  },
+  "refused": {
+    "msg": "Failed all 1 attempts",
+    "status": 0,
+  },
+}
+`;

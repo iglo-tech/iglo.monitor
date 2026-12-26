@@ -130,13 +130,10 @@ src/pages/Settings.vue	3
 src/pages/Setup.vue	1
 src/router.ts	0	nocheck
 src/server/docker.ts	0	nocheck
-src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
-src/server/monitor-types/gamedig.ts	0	nocheck
 src/server/monitor-types/globalping.ts	0	nocheck
 src/server/monitor-types/monitor-type.ts	0	nocheck
 src/server/monitor-types/real-browser-monitor-type.ts	0	nocheck
-src/server/monitor-types/steam.ts	0	nocheck
 src/server/oauth-client-credentials.ts	11
 src/server/process-helper.ts	0	nocheck
 src/server/server.ts	0	nocheck
@@ -156,8 +153,6 @@ test/backend-test/monitor-lifecycle.test.ts	0	nocheck
 test/backend-test/monitor-provider-timeout.test.ts	0	nocheck
 test/backend-test/monitor-response.test.ts	0	nocheck
 test/backend-test/monitor-runtime-loading.test.ts	0	nocheck
-test/backend-test/monitors/gamedig.test.ts	0	nocheck
-test/backend-test/monitors/steam.test.ts	0	nocheck
 test/backend-test/monitors/tcp.test.ts	0	nocheck
 test/backend-test/monitors/websocket.test.ts	0	nocheck
 test/backend-test/oauth-client-credentials.test.ts	0	nocheck

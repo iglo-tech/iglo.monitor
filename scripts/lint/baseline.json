@@ -21,7 +21,6 @@
             "src/pages/DashboardHome.vue",
             "src/pages/Details.vue",
             "src/pages/EditMonitor.vue",
-            "src/server/http-utils.ts",
             "src/server/tls-cert.ts",
             "src/stores/app.ts",
             "src/util-frontend.ts"
@@ -91,9 +90,7 @@
     "no-unused-vars": {
         "reason": "temporary: unused parameters and catch bindings in files the rewrites replace",
         "files": [
-            "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/process-helper.ts",
             "src/util-frontend.ts",
             "test/backend-test/monitors/websocket.test.ts"
@@ -115,9 +112,7 @@
             "src/composables/useSocket.ts",
             "src/i18n.ts",
             "src/main.ts",
-            "src/server/http-utils.ts",
             "src/server/monitor-types/globalping.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/tls-cert.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/docker/monitors/mqtt.test.ts",
@@ -140,7 +135,6 @@
             "src/server/monitor-http.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/server.ts",
             "src/server/tls-cert.ts",
             "src/serviceWorker.ts",
@@ -153,11 +147,7 @@
     },
     "preserve-caught-error": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": [
-            "src/server/iglo-monitor-server.ts",
-            "src/server/monitor-types/gamedig.ts",
-            "src/server/monitor-types/real-browser-monitor-type.ts"
-        ]
+        "files": ["src/server/iglo-monitor-server.ts", "src/server/monitor-types/real-browser-monitor-type.ts"]
     },
     "promise/no-multiple-resolved": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
@@ -290,13 +280,10 @@
             "src/main.ts",
             "src/notification-provider-metadata.ts",
             "src/server/docker.ts",
-            "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
-            "src/server/monitor-types/gamedig.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/oauth-client-credentials.ts",
             "src/server/process-helper.ts",
             "src/server/server.ts",
@@ -329,7 +316,6 @@
             "src/server/monitor-types/mongodb.ts",
             "src/server/monitor-types/mqtt.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/monitor-types/tcp.ts",
             "src/server/monitor-types/websocket-upgrade.ts",
             "src/server/oauth-client-credentials.ts",
@@ -358,11 +344,9 @@
             "src/composables/useSocket.ts",
             "src/i18n.ts",
             "src/notification-provider-metadata.ts",
-            "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/monitor-types/tcp.ts",
             "src/server/oauth-client-credentials.ts",
             "src/server/process-helper.ts",
@@ -411,14 +395,11 @@
             "src/i18n.ts",
             "src/notification-provider-metadata.ts",
             "src/server/docker.ts",
-            "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
             "src/server/monitor-http.ts",
-            "src/server/monitor-types/gamedig.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/monitor-types/tcp.ts",
             "src/server/oauth-client-credentials.ts",
             "src/server/process-helper.ts",
@@ -445,7 +426,6 @@
             "src/server/monitor-http.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/oauth-client-credentials.ts",
             "src/server/process-helper.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
@@ -514,7 +494,6 @@
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
             "src/server/monitor-http.ts",
-            "src/server/monitor-types/gamedig.ts",
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/process-helper.ts",
@@ -585,8 +564,6 @@
             "test/backend-test/globalping.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
-            "test/backend-test/monitors/gamedig.test.ts",
-            "test/backend-test/monitors/steam.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/e2e/specs/auth-security.spec.ts",
             "test/e2e/specs/monitor-form.spec.ts"
@@ -639,7 +616,6 @@
             "src/components/PingChart.vue",
             "src/components/settings/Notifications.vue",
             "src/pages/EditMaintenance.vue",
-            "src/server/http-utils.ts",
             "src/server/monitor-types/globalping.ts",
             "src/util-frontend.ts",
             "test/backend-test/user-resources-injection.test.ts"
@@ -654,9 +630,7 @@
             "src/components/notifications/GoogleSheets.vue",
             "src/pages/Details.vue",
             "src/pages/EditMonitor.vue",
-            "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
-            "src/server/monitor-types/steam.ts",
             "src/server/process-helper.ts",
             "src/util-frontend.ts"
         ]
