@@ -204,38 +204,57 @@ test.concurrent("a pause ends a token request that gets no answer", async () => 
     });
 });
 
+// Nobody trusts the certificate. The HTTP monitor of these tests accepts it, and the port monitor is down for it.
 test.concurrent.each([
-    ["http", (port: number) => ({ type: "http", url: `https://127.0.0.1:${port}/` })],
-    ["port", (port: number) => ({ type: "port", hostname: "127.0.0.1", port, smtpSecurity: "secure" })],
-])("a resumed %s monitor does not send the certificate notice that is under way", async (_type, settings) => {
-    using target = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: stubCertificate, fetch: () => new Response("ok") });
-    const { server, client } = await ContractServer.startWithAdmin();
-    await server.during(async () => {
-        const limits = { tlsExpiryNotifyDays: [1_000_000] };
-        expect(await client.request("setSettings", limits, "")).toMatchObject({ ok: true });
-        const answer = Promise.withResolvers<Response>();
-        let notices = 0;
-        server.outbound.respond = () => {
-            notices++;
-            return answer.promise;
-        };
-        const values = { ...settings(target.port ?? 0), ignoreTls: false, expiryNotification: true };
-        const { id } = await add(client, values);
-        await until(() => notices > 0, "the certificate notice");
+    ["http", (port: number) => ({ type: "http", url: `https://127.0.0.1:${port}/` }), 1, "200 - OK"],
+    [
+        "port",
+        (port: number) => ({ type: "port", hostname: "127.0.0.1", port, smtpSecurity: "secure" }),
+        0,
+        "TLS Connection failed: Certificate is invalid",
+    ],
+])(
+    "a resumed %s monitor does not send the certificate notice that is under way",
+    async (_type, settings, status, msg) => {
+        using target = Bun.serve({
+            hostname: "127.0.0.1",
+            port: 0,
+            tls: stubCertificate,
+            fetch: () => new Response("ok"),
+        });
+        const { server, client } = await ContractServer.startWithAdmin();
+        await server.during(async () => {
+            const limits = { tlsExpiryNotifyDays: [1_000_000] };
+            expect(await client.request("setSettings", limits, "")).toMatchObject({ ok: true });
+            const answer = Promise.withResolvers<Response>();
+            let notices = 0;
+            server.outbound.respond = ({ body }) => {
+                // A monitor that is down also sends its alert here.
+                if (!body.includes("will expire in ")) {
+                    return new Response("ok");
+                }
+                notices++;
+                return answer.promise;
+            };
+            const values = { ...settings(target.port ?? 0), ignoreTls: false, expiryNotification: true };
+            const { id } = await add(client, values);
+            await until(() => notices > 0, "the certificate notice");
 
-        expect(record(await client.request("pauseMonitor", id)).ok).toBe(true);
-        expect(record(await client.request("resumeMonitor", id)).ok).toBe(true);
-        const beats = () => server.query("SELECT status FROM heartbeat");
-        await until(() => beats().length > 0, "the check after the resume");
-        answer.resolve(new Response("ok"));
-        const records = () => server.query("SELECT type FROM notification_sent_history");
-        await until(() => records().length > 0, "the record of the notice");
+            expect(record(await client.request("pauseMonitor", id)).ok).toBe(true);
+            expect(record(await client.request("resumeMonitor", id)).ok).toBe(true);
+            const beats = () => server.query("SELECT status, msg FROM heartbeat");
+            await until(() => beats().length > 0, "the check after the resume");
+            answer.resolve(new Response("ok"));
+            const records = () => server.query("SELECT type FROM notification_sent_history");
+            await until(() => records().length > 0, "the record of the notice");
 
-        expect(beats()).toEqual([{ status: 1 }]);
-        expect(records()).toHaveLength(1);
-        expect(notices).toBe(1);
-    });
-});
+            // An error from the notice would put another text here.
+            expect(beats()).toEqual([{ status, msg }]);
+            expect(records()).toHaveLength(1);
+            expect(notices).toBe(1);
+        });
+    }
+);
 
 test.concurrent("a port check that was given up does not store the certificate that it still reads", async () => {
     using target = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: stubCertificate, fetch: () => new Response() });

@@ -13,27 +13,6 @@ export const lineage = (start: string) => `(
     SELECT id FROM lineage
 )`;
 
-/**
- * Refuses to delete a group with its monitors if one of them has an ID that `MonitorID` refuses. An imported
- * database can hold such an ID, and JavaScript could round it to that of another monitor, so SQLite has to compare it.
- */
-export async function checkDescendantIDs(store: Pick<SQLiteStore, "getCell">, groupID: number) {
-    const unsafe = await store.getCell(
-        `WITH RECURSIVE descendant(id) AS (
-            SELECT id FROM monitor WHERE parent = ?
-            UNION
-            SELECT monitor.id FROM monitor JOIN descendant ON monitor.parent = descendant.id
-        )
-        SELECT 1 FROM descendant WHERE id NOT BETWEEN 1 AND ${Number.MAX_SAFE_INTEGER}`,
-        [groupID]
-    );
-    if (unsafe) {
-        throw new Error(
-            `A monitor in this group has an ID outside 1 to ${Number.MAX_SAFE_INTEGER} and cannot be deleted.`
-        );
-    }
-}
-
 /** Whether every group above a monitor is active. */
 export async function areGroupsActive(store: Pick<SQLiteStore, "getAll">, monitorID: number) {
     const rows = await store.getAll(`SELECT id, parent, active FROM monitor WHERE id IN ${lineage("?")}`, [monitorID]);

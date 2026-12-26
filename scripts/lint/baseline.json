@@ -145,7 +145,6 @@
             "src/server/monitor-types/globalping.ts",
             "src/server/monitor-types/oracledb.ts",
             "src/server/monitor-types/steam.ts",
-            "src/server/server.ts",
             "src/server/tls-cert.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/docker/monitors/mqtt.test.ts",
@@ -190,7 +189,6 @@
     "preserve-caught-error": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
         "files": [
-            "src/server/bun-http-server.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/gamedig.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts"
@@ -275,7 +273,6 @@
     "typescript/await-thenable": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
         "files": [
-            "src/server/bun-http-server.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/docker/monitors/mqtt.test.ts",
             "test/backend-test/docker/monitors/mssql.test.ts",
@@ -331,7 +328,6 @@
             "src/server/assets/push-examples/typescript-fetch/index.ts",
             "src/server/check-version.ts",
             "src/server/monitor-runtime-registry.ts",
-            "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
             "test/e2e/specs/sqlite-snapshot.spec.ts"
@@ -438,7 +434,6 @@
             "src/server/server-urls.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
-            "src/server/socket-handlers/settings-socket-handler.ts",
             "src/server/sqlite-store.ts",
             "src/server/tls-cert.ts",
             "src/serviceWorker.ts",
@@ -601,7 +596,6 @@
             "src/mixins/appStore.ts",
             "src/modules/dayjs/plugin/timezone/index.ts",
             "src/notification-provider-metadata.ts",
-            "src/server/bun-http-server.ts",
             "src/server/bun-websocket-server.ts",
             "src/server/check-version.ts",
             "src/server/iglo-monitor-server.ts",
@@ -680,7 +674,6 @@
             "src/main.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/radius.ts",
-            "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/sqlite-store.test.ts"
         ]
@@ -831,7 +824,6 @@
             "scripts/dev/simple-mqtt-server.ts",
             "scripts/test/remove-playwright-test-data.ts",
             "src/server/app-paths.ts",
-            "src/server/bun-http-server.ts",
             "src/server/docker.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/process-helper.ts",

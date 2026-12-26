@@ -50,8 +50,9 @@ Importing `{ Effect } from "effect"` loads every module, which costs memory and 
   cannot start without inside it.
 - **Another database file** gets a service of its own around `makeDatabaseConnection`, with its own store, template and
   upgrades. It knows nothing of `kuma.db`.
-- **The snapshot routes of the end-to-end tests** close and open the same connection with `KumaDatabase`, inside
-  `maintain`. The rescue commands in `scripts/admin/` build the same layer in a runtime of their own.
+- **The snapshot routes of the end-to-end tests** ([`snapshot-routes.ts`](../src/server/snapshot-routes.ts)) close and
+  open the same connection with `KumaDatabase`, inside `maintain`. Only development loads them; the executable does not
+  contain them. The rescue commands in `scripts/admin/` build the same layer in a runtime of their own.
 - **Promise code calling Effect:** pass it the `AppRuntime` and call
   `runtime.runPromise(DataRetention.use((retention) => retention.clearOldData))`. Do this only at the edge that is not
   rewritten yet. `Effect.runPromise`, `runSync` and `runFork` appear only in tests,

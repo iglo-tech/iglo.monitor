@@ -152,6 +152,29 @@ test("a group that is paused during a notice stops the next one", async () => {
     expect(await announced()).toEqual([14]);
 });
 
+test("a database error while a notice is handled is logged and does not fail the check", async () => {
+    await setLimits("[7]");
+    await link(1);
+    await store.exec(
+        "CREATE TRIGGER refuse BEFORE INSERT ON notification_sent_history BEGIN SELECT RAISE(ABORT, 'refused by the test'); END"
+    );
+    await seen({ certInfo: certificate() });
+    expect(sent).toHaveLength(1);
+    expect(logged.join("\n")).toContain("Cannot send cert notification:");
+});
+
+test("a notice without a fingerprint that is already recorded is recorded without an error", async () => {
+    await setLimits("[7]");
+    await link(1);
+    // As if another check recorded the notice while this one was delivering it.
+    onDelivery = () =>
+        store.exec("INSERT INTO notification_sent_history (type, monitor_id, days) VALUES ('certificate', 1, 7)");
+    await seen({ certInfo: certificate({ fingerprint256: "" }) });
+    expect(sent).toHaveLength(1);
+    expect(logged.join("\n")).not.toContain("Cannot send cert notification");
+    expect(await announced()).toEqual([7]);
+});
+
 test.each<[string, Partial<CertificateMonitor>]>([
     ["ignores certificate errors", { getIgnoreTls: () => true }],
     ["has the notices off", { isEnabledExpiryNotification: () => false }],
