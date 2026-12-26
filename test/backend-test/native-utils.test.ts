@@ -1,5 +1,4 @@
-// @ts-nocheck
-
+/* oxlint-disable typescript/await-thenable -- Bun's types do not say that a `rejects` matcher returns a promise. */
 import { describe, test, expect } from "bun:test";
 import { createHmac } from "node:crypto";
 import net from "node:net";
@@ -23,7 +22,7 @@ const PASSWORD_STRENGTH_LEVELS = [
     { value: "Strong", minDiversity: 4, minLength: 10 },
 ];
 
-function passwordStrength(password) {
+function passwordStrength(password: string) {
     let diversity = 0;
     for (const pattern of PASSWORD_DIVERSITY_PATTERNS) {
         if (pattern.test(password)) {
@@ -47,7 +46,7 @@ const editMonitorFqdnOptions = {
 
 const HOSTNAME_LABEL_PATTERN = /^[a-zA-Z0-9_](?:[a-zA-Z0-9-_]{0,61}[a-zA-Z0-9_])?$/;
 
-function isMonitorHostname(hostname, { allowWildcard = false } = {}) {
+function isMonitorHostname(hostname: string, { allowWildcard = false } = {}) {
     if (typeof hostname !== "string" || hostname.length === 0) {
         return false;
     }
@@ -78,7 +77,7 @@ function isMonitorHostname(hostname, { allowWildcard = false } = {}) {
     return true;
 }
 
-function isUrl(str) {
+function isUrl(str: string) {
     if (typeof str !== "string" || str.length === 0 || !URL.canParse(str)) {
         return false;
     }
@@ -138,13 +137,13 @@ describe("native TOTP", () => {
         const hmac = new Bun.CryptoHasher("sha1", new TextEncoder().encode(secret));
         hmac.update(new Uint8Array(buffer));
         const digest = hmac.digest();
-        const offset = digest[digest.length - 1] & 0x0f;
+        const offset = digest.readUInt8(digest.length - 1) & 0x0f;
         const code =
             ((digest[offset] & 0x7f) << 24) |
             ((digest[offset + 1] & 0xff) << 16) |
             ((digest[offset + 2] & 0xff) << 8) |
             (digest[offset + 3] & 0xff);
-        const token = String(code % 1000000).padStart(6, "0");
+        const token = String(code % 1_000_000).padStart(6, "0");
 
         expect(verifyTotp(token, secret, counter * step * 1000)).toBe(true);
         for (const [offset, isValid] of [
@@ -152,7 +151,7 @@ describe("native TOTP", () => {
             [-1, true],
             [1, true],
             [2, false],
-        ]) {
+        ] as const) {
             expect([offset, verifyTotp(token, secret, (counter + offset) * step * 1000)]).toEqual([offset, isValid]);
         }
     });
@@ -258,7 +257,7 @@ describe("api key secret generation", () => {
     test("generates requested length using allowed alphabet", () => {
         let id = "";
         while (id.length < 40) {
-            id += crypto.randomUUID().replace(/-/g, "");
+            id += crypto.randomUUID().replaceAll("-", "");
         }
         id = id.slice(0, 40);
 
