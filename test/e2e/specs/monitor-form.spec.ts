@@ -19,7 +19,7 @@ async function startDnsFixture() {
                     ns,
                 });
             }
-            send(response);
+            void send(response);
         },
     });
 

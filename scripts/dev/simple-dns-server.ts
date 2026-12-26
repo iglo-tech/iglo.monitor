@@ -117,7 +117,7 @@ server.on("request", (request, send, _rinfo) => {
             }
         }
 
-        send(response);
+        void send(response);
     }
 });
 

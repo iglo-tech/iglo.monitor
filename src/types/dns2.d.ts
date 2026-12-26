@@ -17,7 +17,7 @@ declare module "dns2" {
         questions: Array<Question>;
         answers: Array<Answer>;
     }
-    type Handler = (request: Packet, send: (response: Packet) => void, client: RemoteInfo) => void;
+    type Handler = (request: Packet, send: (response: Packet) => Promise<Buffer>, client: RemoteInfo) => void;
     interface Server {
         on(event: "request", handler: Handler): void;
         on(event: "listening" | "close", handler: () => void): void;

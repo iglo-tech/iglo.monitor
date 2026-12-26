@@ -35,7 +35,7 @@ test.describe("Domain expiry check after leaving the page", () => {
 
         const { promise: held, resolve: hold } = Promise.withResolvers<() => void>();
         const { promise: delivered, resolve: replyDelivered } = Promise.withResolvers<void>();
-        let heldID: number | null = null;
+        let heldID: string | null = null;
 
         await page.routeWebSocket(/\/ws$/, (ws) => {
             const server = ws.connectToServer();
@@ -87,7 +87,7 @@ test.describe("Domain expiry check during an edit save", () => {
         let holdCheckDomain = false;
         const { promise: held, resolve: hold } = Promise.withResolvers<() => void>();
         const { promise: getMonitorReplied, resolve: afterSaveGetMonitor } = Promise.withResolvers<void>();
-        let watchGetMonitorID: number | null = null;
+        let watchGetMonitorID: string | null = null;
         let saveSent = false;
 
         await page.routeWebSocket(/\/ws$/, (ws) => {

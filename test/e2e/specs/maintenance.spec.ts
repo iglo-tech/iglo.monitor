@@ -134,14 +134,18 @@ test.describe("Maintenance", () => {
         await page.waitForURL("/add-maintenance");
         await expect(page.locator("#monitor-submit-btn")).toBeEnabled();
         await expect(page.locator(".multiselect__tag")).toHaveCount(0);
-        await page.evaluate(() =>
-            window.__maintenanceSubmitCallback?.({
+        await page.evaluate(() => {
+            const reply = window.__maintenanceSubmitCallback;
+            if (!reply) {
+                throw new Error("The page no longer holds the edit request.");
+            }
+            reply({
                 ok: true,
                 msg: "Saved.",
                 msgi18n: true,
                 maintenanceID: 1,
-            })
-        );
+            });
+        });
         await page.waitForTimeout(250);
         await expect(page).toHaveURL(/\/add-maintenance$/);
         await expect(page.locator("#monitor-submit-btn")).toBeEnabled();
