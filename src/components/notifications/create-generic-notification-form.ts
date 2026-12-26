@@ -1,4 +1,5 @@
 import { defineComponent, h } from "vue";
+import type { Component } from "vue";
 
 import GenericNotificationForm from "@/components/notifications/GenericNotificationForm.vue";
 import {
@@ -6,7 +7,7 @@ import {
     type NotificationFormSchema,
 } from "@/components/notifications/notification-form-schemas";
 
-export function createNotificationForm(component, props = {}) {
+export function createNotificationForm(component: Component, props: { schema?: NotificationFormSchema } = {}) {
     return defineComponent({
         props: {
             notification: {

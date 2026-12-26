@@ -1,15 +1,11 @@
-// @ts-nocheck
-
 /**
  * Extracts the ping value filtering logic from PingChart.vue pushDatapoint().
  * This mirrors the condition: datapoint.up > 0 && datapoint.avgPing != null
- * @param {object} datapoint Datapoint with up, avgPing, minPing, maxPing
- * @returns {number|null} The avgPing value or null if filtered out
  */
 import { describe, test, expect } from "bun:test";
 
-function filterPingValue(datapoint) {
-    return datapoint.up > 0 && datapoint.avgPing != null ? datapoint.avgPing : null;
+function filterPingValue(datapoint: { up: number; avgPing?: number | null }) {
+    return datapoint.up > 0 ? (datapoint.avgPing ?? null) : null;
 }
 
 describe("PingChart pushDatapoint filtering", () => {

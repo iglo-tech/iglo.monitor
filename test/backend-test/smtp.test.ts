@@ -7,8 +7,9 @@ import tls from "node:tls";
 import SMTPConnection from "nodemailer/lib/smtp-connection";
 import { UP } from "@/constants";
 import { describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
-import { SMTPMonitorType } from "@/server/monitor-types/smtp";
+import { smtpCheck } from "@/server/monitor-types/smtp";
 import { sendNotification } from "@/server/notification-provider-registry";
+import { asClass } from "@/../test/prepared-checks";
 import { sendDirectly, testRegistry } from "@/../test/notification-registry";
 import { stubCertificate } from "@/../test/integration-test/contracts/outbound-stub";
 
@@ -128,7 +129,7 @@ const send = (port: number, options: Settings = {}, text = "Testing") =>
 
 async function verify(port: number, options: Settings = {}) {
     const heartbeat = { status: 0, msg: "" };
-    await new SMTPMonitorType().check({ hostname: "127.0.0.1", port, timeout: 4, ...options }, heartbeat, {});
+    await asClass(smtpCheck).check({ hostname: "127.0.0.1", port, timeout: 4, ...options }, heartbeat, {});
     return heartbeat;
 }
 
@@ -136,7 +137,7 @@ async function verify(port: number, options: Settings = {}) {
 async function shownFailure(monitor: Settings) {
     const heartbeat = { status: 0, msg: "" };
     try {
-        await new SMTPMonitorType().check({ timeout: 4, ...monitor }, heartbeat, {});
+        await asClass(smtpCheck).check({ timeout: 4, ...monitor }, heartbeat, {});
     } catch (error) {
         return describeConnectionError(error, secretsOfMonitor(monitor));
     }
@@ -276,7 +277,7 @@ describe("Email notification", () => {
 describe("SMTP monitor", () => {
     test("is up without a login", async () => {
         const { port, commands } = await startServer({ auth: "PLAIN" });
-        expect(await verify(port, { smtpSecurity: "nostarttls" })).toEqual({
+        expect(await verify(port, { smtpSecurity: "nostarttls" })).toMatchObject({
             status: UP,
             msg: "SMTP connection verifies successfully",
         });

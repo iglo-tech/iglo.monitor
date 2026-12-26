@@ -1,10 +1,11 @@
-// @ts-nocheck
 import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { createServer } from "node:net";
+import type { Socket } from "node:net";
 
 import { login, restoreSqliteSnapshot } from "../util-test";
 
-async function openNotificationSettings(page) {
+async function openNotificationSettings(page: Page) {
     await page.goto("./settings/notifications");
 
     if (await page.getByPlaceholder("Username").isVisible()) {
@@ -16,15 +17,15 @@ async function openNotificationSettings(page) {
     await expect(page.getByRole("button", { name: "Set Up Notification" })).toBeVisible();
 }
 
-async function waitForModalToClose(page, modal) {
+async function waitForModalToClose(page: Page, modal: Locator) {
     await expect(modal).toBeHidden();
     await expect(page.locator(".modal-backdrop")).toHaveCount(0);
 }
 
 async function startSmtpSink() {
-    const messages = [];
-    const protocolErrors = [];
-    const sockets = new Set();
+    const messages: Array<{ mailFrom: string | undefined; rcptTo: Array<string>; data: string }> = [];
+    const protocolErrors: Array<string> = [];
+    const sockets = new Set<Socket>();
     const server = createServer((socket) => {
         sockets.add(socket);
         socket.setEncoding("utf8");
@@ -33,10 +34,10 @@ async function startSmtpSink() {
         let buffer = "";
         let receivingData = false;
         let state = "ehlo";
-        let mailFrom;
-        const rcptTo = [];
+        let mailFrom: string | undefined;
+        const rcptTo: Array<string> = [];
 
-        function rejectCommand(command) {
+        function rejectCommand(command: string) {
             protocolErrors.push(`Unexpected SMTP command in ${state}: ${command}`);
             socket.write("503 Bad sequence of commands\r\n");
         }
@@ -102,13 +103,18 @@ async function startSmtpSink() {
         socket.on("close", () => sockets.delete(socket));
     });
 
-    await new Promise((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
         server.once("error", reject);
         server.listen(0, "127.0.0.1", resolve);
     });
 
+    const address = server.address();
+    if (address === null || typeof address === "string") {
+        throw new Error("The server has no port.");
+    }
+
     return {
-        port: server.address().port,
+        port: address.port,
         messages: () => messages,
         protocolErrors: () => protocolErrors,
         close: () =>
@@ -123,18 +129,18 @@ async function startSmtpSink() {
 
 test.describe("Notification dialog", () => {
     test.beforeEach(async ({ page }) => {
-        await restoreSqliteSnapshot(page);
+        await restoreSqliteSnapshot();
         await openNotificationSettings(page);
     });
 
     test("renders legacy and generic provider fields without page errors", async ({ page }) => {
-        const pageErrors = [];
+        const pageErrors: Array<string> = [];
         page.on("pageerror", (error) => pageErrors.push(error.message));
 
         await page.getByRole("button", { name: "Set Up Notification" }).click();
         const notificationType = page.getByLabel("Notification Type");
 
-        const providerFields = [
+        const providerFields: Array<[provider: string, selectors: Array<string>]> = [
             ["telegram", ["#telegram-bot-token", "#telegram-chat-id"]],
             ["smtp", ["#smtp-hostname", "#smtp-port", "#smtp-from-email", "#smtp-to-email"]],
             ["pumble", ["#pumble-webhook-url"]],
@@ -157,7 +163,7 @@ test.describe("Notification dialog", () => {
         await expect(resendInterval).toHaveAttribute("min", "0");
         await expect(resendInterval).toHaveAttribute("step", "1");
         await resendInterval.fill("10");
-        expect(await resendInterval.evaluate((input) => input.checkValidity())).toBe(true);
+        expect(await resendInterval.evaluate((input: HTMLInputElement) => input.checkValidity())).toBe(true);
         await expect(page.getByLabel("Repeat interval (minutes)")).toHaveValue("10");
         await expect(page.getByText("Set to 0 to disable repeats.", { exact: false })).toBeVisible();
 

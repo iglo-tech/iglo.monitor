@@ -156,11 +156,28 @@
 </template>
 
 <script lang="ts">
+import type { Proxy } from "@/wire/events";
 import type { Reply } from "@/composables/requests";
 import { request } from "@/composables/requests";
 import { createModalPreservingFocus } from "@/util/modal-focus";
 
 import Confirm from "@/components/Confirm.vue";
+
+/** The fields are empty in a new proxy. A stored one lacks `applyExisting`. */
+interface ProxyForm extends Pick<Proxy, "active" | "auth" | "default" | "password" | "username"> {
+    protocol: string | null;
+    host: string | null;
+    port: number | null;
+    applyExisting?: boolean;
+}
+
+interface DialogState {
+    modalShowing: boolean;
+    processing: boolean;
+    opening: number;
+    id: number | null;
+    proxy: ProxyForm;
+}
 
 export default {
     components: {
@@ -168,9 +185,8 @@ export default {
     },
     props: {},
     emits: ["added"],
-    data() {
+    data(): DialogState {
         return {
-            model: null,
             modalShowing: false,
             processing: false,
             /** Changes when the dialog opens or closes, so that a late reply leaves alone what the user did after it. */

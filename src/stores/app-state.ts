@@ -30,7 +30,8 @@ export interface AppState {
         connectCount: number;
         initedSocketIO: boolean;
     };
-    username: string | null;
+    /** `null` without a login. The token of a login can lack it. */
+    username: string | null | undefined;
     allowLoginDialog: boolean;
     loggedIn: boolean;
     connectionLogins: number;
