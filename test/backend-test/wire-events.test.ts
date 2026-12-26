@@ -8,7 +8,7 @@ import type { monitorJson } from "@/server/monitor-json";
 import type { StoredValue } from "@/server/monitor-record";
 import type { Emitter } from "@/server/bun-websocket-server";
 import { NoArguments, onNotice, onOpenRequest, onRequest } from "@/server/socket-session";
-import type { RequestName, ServerEventName, ServerEvents } from "@/wire/events";
+import type { Json, RequestName, ServerEventName, ServerEvents } from "@/wire/events";
 import type { Matches, MatchesArguments } from "@/wire/matches";
 
 /**
@@ -65,9 +65,39 @@ test("a difference between the page and the server is found", () => {
             Same<Matches<{ list: Record<string, { id: number }> }, { list: Record<string, Entry> }>, false>,
             Same<Matches<{ at: Date }, { at: Date }>, false>,
             Same<MatchesArguments<ServerEvents["avgPing"], [number, { wrong: string }]>, false>,
+            Matches<Record<string, Entry>, Record<string, Entry>>,
+            Same<Matches<{ id: number }, Record<string, number>>, false>,
+            Same<Matches<Record<string, number>, { id: number }>, false>,
+            Same<Matches<{ tag: { id: number } }, { tag?: { id: number } }>, false>,
+            Same<Matches<{ data: Json }, { data?: Json }>, false>,
+            Same<Matches<{ id: number }, { id?: unknown }>, false>,
+            Matches<{ id?: number }, { id?: unknown }>,
         ]
-    >(true, true, true, true, true, true, true, true, true, true, true, true, true, true, true);
-    expect(count).toBe(15);
+    >(
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+    );
+    expect(count).toBe(22);
 });
 
 /** Without `strict`, which `bun run typecheck` does not set yet, the compiler knows no missing values. */
@@ -78,7 +108,8 @@ test("a value that can be missing on one side only is found", () => {
         [
             Same<Matches<{ name: string }, { name: string | null }>, Loose>,
             Same<Matches<{ name: string | null }, { name: string }>, Loose>,
-            Same<Matches<{ tag: { id: number } }, { tag?: { id: number } }>, Loose>,
+            Same<Matches<{ id: number }, { id: Json | undefined }>, Loose>,
+            Same<MatchesArguments<ServerEvents["avgPing"], [number, Json | undefined]>, Loose>,
             Same<Matches<{ tag?: { id: number } }, { tag: { id: number } }>, Loose>,
             Same<
                 MatchesArguments<
@@ -88,8 +119,8 @@ test("a value that can be missing on one side only is found", () => {
                 Loose
             >,
         ]
-    >(true, true, true, true, true);
-    expect(count).toBe(5);
+    >(true, true, true, true, true, true);
+    expect(count).toBe(6);
 });
 
 test("the page may expect less only of a column of the database", () => {
@@ -98,7 +129,7 @@ test("the page may expect less only of a column of the database", () => {
             Matches<{ name: string }, { name: unknown }>,
             Matches<{ name: string }, { name: StoredValue }>,
             Same<Matches<{ name: boolean }, { name: StoredValue }>, false>,
-            Same<Matches<{ name: string }, { name?: StoredValue }>, Loose>,
+            Same<Matches<{ name: string }, { name?: StoredValue }>, false>,
         ]
     >(true, true, true, true);
     expect(count).toBe(4);

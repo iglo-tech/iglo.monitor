@@ -4,6 +4,14 @@ import type { Json } from "@/wire/events";
 export type KeysOf<T> = T extends unknown ? keyof T : never;
 /** What a field can be in any member of a union. A member without it gives `undefined`. */
 type Field<T, Key> = T extends unknown ? (Key extends keyof T ? T[Key] : undefined) : never;
+/** `true` if a member of a union can be without the field, and `never` otherwise. `unknown` as its type hides that. */
+type CanLack<T, Key> = T extends unknown
+    ? Key extends keyof T
+        ? Record<never, never> extends Pick<T, Key>
+            ? true
+            : never
+        : true
+    : never;
 
 type Plain<T> = Exclude<T, object>;
 /** JSON has no dates, so they arrive as text. */
@@ -34,16 +42,21 @@ type MatchesLists<Page, Server> = [Page] extends [never]
         ? Matches<PageItem, Server extends ReadonlyArray<infer ServerItem> ? ServerItem : never>
         : false;
 
-type MatchesFields<Page, Server> = AllOf<
-    { [Key in KeysOf<Page>]: Matches<Field<Page, Key>, Field<Server, Key>> }[KeysOf<Page>]
+/** Where the server can leave a field out, the page has to say so too. */
+type MatchesField<Page, Server, Key> = Both<
+    Fits<CanLack<Server, Key>, CanLack<Page, Key>>,
+    Matches<Field<Page, Key>, Field<Server, Key>>
 >;
 
+type MatchesFields<Page, Server> = AllOf<{ [Key in KeysOf<Page>]: MatchesField<Page, Server, Key> }[KeysOf<Page>]>;
+
+/** Any name can be missing from a dictionary, so there a missing value is no difference. */
 type MatchesRecords<Page, Server> = [Page] extends [never]
     ? Fits<Server, never>
     : [Server] extends [never]
       ? false
       : string extends KeysOf<Server>
-        ? AllOf<Matches<Page[keyof Page], Server[keyof Server]>>
+        ? Both<Fits<string, KeysOf<Page>>, Matches<Page[keyof Page], Exclude<Server[keyof Server], undefined>>>
         : Both<Fits<KeysOf<Page>, KeysOf<Server>>, Fits<KeysOf<Server>, KeysOf<Page>>> extends true
           ? [KeysOf<Page>] extends [never]
               ? true
@@ -55,12 +68,15 @@ type MatchesObjects<Page, Server> = Both<
     MatchesRecords<Records<Page>, Exclude<Records<Server>, Date | Uint8Array>>
 >;
 
+/** Any type can stand for any JSON, but the page has to know that the value can be missing. */
+type MatchesJson<Page, Server> = unknown extends Server ? true : Fits<Extract<Server, undefined>, Page>;
+
 /**
  * One call sends only some of the values that an event can have, so for text, numbers and booleans it is enough that the
  * page expects what is sent.
  */
 type MatchesArgument<Page, Server> = [Json] extends [Server]
-    ? true
+    ? MatchesJson<Page, Server>
     : Both<
           Fits<SentPlain<Server>, Plain<Page>>,
           [Extract<Server, object>] extends [Date] ? true : MatchesObjects<Page, Server>
@@ -83,5 +99,5 @@ export type MatchesArguments<Page extends ReadonlyArray<unknown>, Server extends
  * server allows any type. The page has a narrower type there, and `events.ts` says why.
  */
 export type Matches<Page, Server> = [Json] extends [Server]
-    ? true
+    ? MatchesJson<Page, Server>
     : Both<MatchesPlain<Page, Server>, MatchesObjects<Page, Server>>;
