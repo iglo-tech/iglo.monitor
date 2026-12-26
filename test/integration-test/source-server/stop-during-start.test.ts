@@ -42,9 +42,13 @@ function prepareWithTunnel(...held: Array<string>) {
 test.concurrent("the version check and then the tunnel start after the jobs", async () => {
     const { directory, env } = prepareWithTunnel();
     await using server = startServer(directory, { env });
-    await server.waitFor("The jobs start");
-    await server.waitFor("The version check starts");
     await server.waitFor("Start cloudflared");
+    const { text } = server.output;
+    const starts = ["The jobs start", "The version check starts", "Start cloudflared"].map((start) =>
+        text.indexOf(start)
+    );
+    expect(starts).not.toContain(-1);
+    expect(starts).toEqual([...starts].sort((a, b) => a - b));
 }, 60_000);
 
 test.concurrent("a signal while the jobs start keeps the tunnel and the version check from starting", async () => {
