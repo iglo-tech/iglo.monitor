@@ -40,10 +40,10 @@ medians. CPU includes the `ping` program.
 | Idle RSS (KiB)               | 63,558      | 64,388      | +748 (+644 to +952)              | −96 (−388 to +360)  |
 | Idle, anonymous memory (KiB) | 10,432      | 10,592      | +160 (+140 to +216)              | +16 (−4 to +40)     |
 
-- **This step adds 160 KiB of idle anonymous memory, and the total is close to the limit.** The
-  [budget](effect-runtime.md#budget-for-stage-f) is for all of Stage F: against its base of 6.5 MiB with a hard limit of
-  +4 MiB, idle anonymous memory may reach about 10.5 MiB, and "after" has 10.34 MiB. The executable shrank.
-- These runs are not on the base of the budget, `52750c2d`, so this is not the official comparison. That one follows.
+- **This step adds 160 KiB of idle anonymous memory.** The executable shrank.
+- **The totals here say nothing about the [budget](effect-runtime.md#budget-for-stage-f).** It limits the growth over its
+  base `52750c2d` in the same run, and these runs do not contain that base. The
+  [interim comparison](effect-runtime.md#interim-state-on-2026-12-26) does.
 - "After" also has the other changes on `main` between the two commits.
 
 ## Method
