@@ -72,3 +72,8 @@ src/server/sqlite-store.ts
 src/server/monitor-tree.ts
 src/server/monitor-conditions
 src/server/alert-details.ts
+src/server/monitor-types/connection.ts
+src/server/monitor-types/tcp.ts
+src/server/monitor-types/websocket-upgrade.ts
+test/socket-checks.ts
+src/server/monitor-types/pending.ts

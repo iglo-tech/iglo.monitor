@@ -18,7 +18,7 @@ import type { checkHttpMonitor } from "@/server/monitor-http";
 import type { CheckFindings, PlainBeat, PlainMonitor, StoredValue } from "@/server/monitor-record";
 import { findSettingsError } from "@/server/monitor-json-settings";
 import { prepareCheck } from "@/server/monitor-types/check";
-import type { CheckFailed, PreparedCheck } from "@/server/monitor-types/check";
+import type { CheckFailed, PreparedCheck, TypeMemory } from "@/server/monitor-types/check";
 import { fromLegacy } from "@/server/monitor-types/from-legacy";
 import type { RepositoryRuntime } from "@/server/app-runtime";
 import type { AppConfigValues } from "@/server/services/app-config";
@@ -93,7 +93,7 @@ interface PreviousBeat {
 }
 
 /** What the types have added to a loaded monitor. It outlives a suspension, but not a new load. */
-export interface CheckMemory {
+export interface CheckMemory extends TypeMemory {
     /** The monitor as its type last read it. */
     checked?: { readonly from: PlainMonitor; readonly monitor: CheckedMonitor };
 }
@@ -317,14 +317,14 @@ async function checkKafkaProducer(monitor: CheckedMonitor, model: CheckedBeat) {
 /** Runs a registry type and puts what it found into the beat. Throws if it failed. */
 async function runType(
     type: LegacyType | { readonly run: PreparedCheck },
-    { monitor, checked }: Target,
+    { monitor, checked, memory }: Target,
     model: CheckedBeat,
     signal: AbortSignal,
     { server, store }: CheckContext
 ) {
     let check: Effect.Effect<CheckFindings, CheckFailed>;
     if ("run" in type) {
-        check = type.run(monitor);
+        check = type.run(monitor, memory);
     } else {
         // An old class writes into a beat of its own, which starts as this one did.
         const beat = { ...model };
@@ -343,6 +343,7 @@ async function runType(
 interface Target {
     readonly monitor: PlainMonitor;
     readonly checked: CheckedMonitor;
+    readonly memory: TypeMemory;
 }
 
 /** Asks the target. Throws if it is down. */
@@ -442,12 +443,12 @@ const responseDataOf = (error: unknown) => (error instanceof HttpClientError ? e
 const isTimeout = (error: unknown) => error instanceof Error && error.name === "CanceledError";
 
 /** Puts a failed check into the heartbeat. */
-async function describeFailure(monitor: CheckedMonitor, model: CheckedBeat, error: unknown) {
+async function describeFailure(monitor: CheckedMonitor, model: CheckedBeat, error: unknown, memory: TypeMemory) {
     model.msg = isTimeout(error)
         ? `timeout by AbortSignal (${monitor.timeout}s)`
         : describeConnectionError(
               error,
-              secretsOfMonitor(monitor),
+              secretsOfMonitor(monitor, memory),
               hostOf(monitor.databaseConnectionString || monitor.url)
           );
 
@@ -497,7 +498,7 @@ async function runCheck(
             if (run.isStopped()) {
                 return null;
             }
-            await checkUntilStopped({ monitor, checked }, model, signal, context);
+            await checkUntilStopped({ monitor, checked, memory: run.memory }, model, signal, context);
         }
 
         if (monitor.upside_down) {
@@ -514,7 +515,7 @@ async function runCheck(
         if (run.isStopped()) {
             return null;
         }
-        await describeFailure(checked, model, error);
+        await describeFailure(checked, model, error, run.memory);
         const isJsonQueryError =
             monitor.type === "json-query" &&
             monitor.retry_only_on_status_code_failure &&
