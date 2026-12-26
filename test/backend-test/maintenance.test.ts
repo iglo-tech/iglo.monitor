@@ -59,6 +59,17 @@ function existing(job: Cron | undefined) {
     return job;
 }
 
+const isCallback = (value: unknown): value is () => Promise<void> => typeof value === "function";
+
+/** The function that the job runs. `job.trigger()` would hide what it returns. */
+function callbackOf(job: Cron | undefined) {
+    const callback: unknown = existing(job)["fn"];
+    if (!isCallback(callback)) {
+        throw new TypeError("The job has no callback");
+    }
+    return callback;
+}
+
 describe("maintenance validation and timer lifecycle", () => {
     const originalClearTimeout = global.clearTimeout;
     let runtimeStore: SQLiteStore;
@@ -395,9 +406,9 @@ describe("maintenance validation and timer lifecycle", () => {
         active.start(host, "UTC");
         expect(active.modelMeta.job).toBeUndefined();
         expect(active.modelMeta.endJob).toBeDefined();
-        const staleEnd = existing(active.modelMeta.endJob);
+        const staleEnd = callbackOf(active.modelMeta.endJob);
         active.stop();
-        await expect(staleEnd.trigger()).resolves.toBeUndefined();
+        await expect(staleEnd()).resolves.toBeUndefined();
         expect(active.modelMeta.job).toBeUndefined();
         expect(active.modelMeta.endJob).toBeUndefined();
 
@@ -458,7 +469,7 @@ describe("maintenance validation and timer lifecycle", () => {
         setSystemTime(new Date("2027-01-10T09:00:00Z"));
         maintenance.start(slowHost, "UTC");
         setSystemTime(new Date("2027-01-10T10:00:00Z"));
-        const pendingCallback = existing(maintenance.modelMeta.job).trigger();
+        const pendingCallback = callbackOf(maintenance.modelMeta.job)();
         await Bun.sleep(0);
         maintenance.stop();
         timezone.resolve("UTC");
@@ -501,7 +512,7 @@ describe("maintenance validation and timer lifecycle", () => {
         expect(stores).toBe(0);
         expect(publications).toBe(0);
         expect(maintenance.last_start_date).toBe("2026-01-01 00:00:00");
-        await existing(maintenance.modelMeta.job).trigger();
+        await callbackOf(maintenance.modelMeta.job)();
         expect(stores).toBe(1);
         expect(maintenance.last_start_date).not.toBe("2026-01-01 00:00:00");
         maintenance.stop();
