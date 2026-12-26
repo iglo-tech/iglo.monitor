@@ -288,5 +288,7 @@ test("the late end of an old process does not say that a newer one has ended", a
     expect([ends(), await run(({ isRunning }) => isRunning)]).toEqual([0, true]);
     process.kill(Number(second), "SIGKILL");
     await waitFor("cloudflared_message", "Stopped cloudflared");
+    // A second message would be wrong.
+    await Bun.sleep(300);
     expect([ends(), await run(({ isRunning }) => isRunning)]).toEqual([1, false]);
 });
