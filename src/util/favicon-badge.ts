@@ -1,35 +1,13 @@
-// @ts-nocheck
 import Favico from "favico.js";
 
-let favicon;
-let faviconUpdateDebounce = null;
+let favicon: Favico | undefined;
+let update: ReturnType<typeof setTimeout> | undefined;
 
-/**
- * Get or create the shared favicon badge instance.
- * @returns {object} Favico instance
- */
-export function getFaviconBadge() {
-    if (!favicon) {
-        favicon = new Favico({
-            animation: "none",
-        });
-    }
-
-    return favicon;
-}
-
-/**
- * Update the favicon badge count with debouncing.
- * @param {number} count Badge count
- * @param {number} debounceMs Debounce delay in milliseconds
- * @returns {void}
- */
-export function updateFaviconBadge(count, debounceMs = 1000) {
-    if (faviconUpdateDebounce != null) {
-        clearTimeout(faviconUpdateDebounce);
-    }
-
-    faviconUpdateDebounce = setTimeout(() => {
-        getFaviconBadge().badge(count);
-    }, debounceMs);
+/** Shows a number on the favicon, once it has not changed for a second. */
+export function updateFaviconBadge(count: number) {
+    clearTimeout(update);
+    update = setTimeout(() => {
+        favicon ??= new Favico({ animation: "none" });
+        favicon.badge(count);
+    }, 1000);
 }

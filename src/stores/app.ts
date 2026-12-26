@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { defineStore } from "pinia";
 import { watch } from "vue";
 import { useToast } from "vue-toastification";
@@ -11,15 +10,54 @@ import { getDevBaseURL } from "@/util/dev-base-url";
 import { i18n } from "@/i18n";
 
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
-import type { Heartbeat } from "@/wire/events";
+import type { AppState } from "@/stores/app-state";
+import type { Answer, AnsweredName, Heartbeat, ID, Requests } from "@/wire/events";
 
 const toast = useToast();
 const env = process.env.NODE_ENV || "production";
 
 let watchersInitialized = false;
 
+interface State extends AppState {
+    remember: boolean;
+}
+
+/** Gets the reply of the server. Without a connection it waits for the next one. */
+type OnAnswer<Name extends AnsweredName> = (answer: Answer<Name>) => void;
+/** Gets the reply of the server, or a refusal if the connection is lost. */
+type OnEnd<Name extends AnsweredName> = (result: Awaited<ReturnType<typeof request<Name>>>) => void;
+
+/** What a toast needs of a reply. */
+interface Shown {
+    ok: boolean;
+    /** With `msgi18n`, a key of the translations, with the values for its placeholders if it has some. */
+    msg?: string | { key: string; values: ReadonlyArray<string> };
+    msgi18n?: boolean;
+}
+
+/** How many monitors have each status. */
+interface Stats {
+    active: number;
+    up: number;
+    down: number;
+    maintenance: number;
+    pending: number;
+    unknown: number;
+    pause: number;
+}
+
+interface Badge {
+    text: string;
+    color: string;
+}
+
+/** By the ID of the monitor. */
+interface Badges {
+    [monitorID: string]: Badge;
+}
+
 export const useAppStore = defineStore("app", {
-    state: () => ({
+    state: (): State => ({
         info: {},
         socket: {
             token: null,
@@ -39,7 +77,7 @@ export const useAppStore = defineStore("app", {
         monitorListReceived: false,
         monitorTypeList: {},
         maintenanceList: {},
-        apiKeyList: {},
+        apiKeyList: [],
         heartbeatList: {},
         avgPingList: {},
         uptimeList: {},
@@ -63,11 +101,11 @@ export const useAppStore = defineStore("app", {
             errorMessage: "",
             currentPassword: "",
         },
-        emitter: createEventEmitter<{ newImportantHeartbeat: Heartbeat }>(),
+        emitter: createEventEmitter(),
     }),
 
     getters: {
-        usernameFirstChar(state) {
+        usernameFirstChar(state): string {
             if (typeof state.username === "string" && state.username.length >= 1) {
                 // An emoji is more than one unit of a string.
                 return Array.from(state.username)[0].toUpperCase();
@@ -76,7 +114,7 @@ export const useAppStore = defineStore("app", {
         },
 
         lastHeartbeatList(state) {
-            const result = {};
+            const result: Record<string, Heartbeat | undefined> = {};
 
             for (const monitorID in state.heartbeatList) {
                 const index = state.heartbeatList[monitorID].length - 1;
@@ -86,8 +124,8 @@ export const useAppStore = defineStore("app", {
             return result;
         },
 
-        statusList() {
-            const result = {};
+        statusList(): Badges {
+            const result: Badges = {};
             const t = i18n.global.t;
 
             const unknown = {
@@ -128,7 +166,7 @@ export const useAppStore = defineStore("app", {
             return result;
         },
 
-        stats() {
+        stats(): Stats {
             const result = {
                 active: 0,
                 up: 0,
@@ -166,7 +204,7 @@ export const useAppStore = defineStore("app", {
             return result;
         },
 
-        baseURL(state) {
+        baseURL(state): string {
             if (state.info.primaryBaseURL) {
                 return state.info.primaryBaseURL;
             }
@@ -188,20 +226,7 @@ export const useAppStore = defineStore("app", {
             initSocket(this);
         },
 
-        assignMonitorUrlParser(data) {
-            Object.entries(data).forEach(([monitorID, monitor]) => {
-                monitor.getUrl = () => {
-                    try {
-                        return new URL(monitor.url);
-                    } catch (_) {
-                        return null;
-                    }
-                };
-            });
-            return data;
-        },
-
-        storage() {
+        storage(): Storage {
             return this.remember ? localStorage : sessionStorage;
         },
 
@@ -209,7 +234,7 @@ export const useAppStore = defineStore("app", {
             return getSocket();
         },
 
-        applyTranslation(msg) {
+        applyTranslation(msg: Shown["msg"]): string {
             const t = i18n.global.t;
             if (msg != null && typeof msg === "object") {
                 return t(msg.key, msg.values);
@@ -217,7 +242,7 @@ export const useAppStore = defineStore("app", {
             return t(msg);
         },
 
-        toastRes(res) {
+        toastRes(res: Shown) {
             if (res.msgi18n) {
                 res.msg = this.applyTranslation(res.msg);
             }
@@ -229,17 +254,17 @@ export const useAppStore = defineStore("app", {
             }
         },
 
-        toastSuccess(msg) {
+        toastSuccess(msg: string) {
             toast.success(i18n.global.t(msg));
         },
 
-        toastError(msg) {
+        toastError(msg: string) {
             toast.error(i18n.global.t(msg));
         },
 
-        login(username, password, token, callback) {
+        login(username: string, password: string, token: string, callback: OnEnd<"login">) {
             void request("login", [{ username, password, token }], "repeat").then((res) => {
-                if (res.ok) {
+                if (res.ok && "token" in res) {
                     this.storage().token = res.token;
                     this.socket.token = res.token;
                     this.loggedIn = true;
@@ -252,7 +277,7 @@ export const useAppStore = defineStore("app", {
             });
         },
 
-        loginByToken(token) {
+        loginByToken(token: string) {
             socketEmit("loginByToken", token, (res) => {
                 this.allowLoginDialog = true;
 
@@ -279,80 +304,39 @@ export const useAppStore = defineStore("app", {
             this.clearData();
         },
 
-        prepare2FA(callback) {
-            socketEmit("prepare2FA", callback);
-        },
-
-        save2FA(secret, callback) {
-            socketEmit("save2FA", callback);
-        },
-
-        disable2FA(callback) {
-            socketEmit("disable2FA", callback);
-        },
-
-        verifyToken(token, callback) {
-            socketEmit("verifyToken", token, callback);
-        },
-
-        twoFAStatus(callback) {
-            socketEmit("twoFAStatus", callback);
-        },
-
-        getMonitorList(callback) {
-            if (!callback) {
-                callback = () => {};
-            }
+        getMonitorList(callback: OnAnswer<"getMonitorList"> = () => {}) {
             socketEmit("getMonitorList", callback);
         },
 
-        getMaintenanceList(callback) {
-            if (!callback) {
-                callback = () => {};
-            }
+        getMaintenanceList(callback: OnAnswer<"getMaintenanceList"> = () => {}) {
             socketEmit("getMaintenanceList", callback);
         },
 
-        getAPIKeyList(callback) {
-            if (!callback) {
-                callback = () => {};
-            }
-            socketEmit("getAPIKeyList", callback);
-        },
-
-        add(monitor, callback) {
+        add(monitor: Requests["add"]["args"][0], callback: OnEnd<"add">) {
             void request("add", [monitor], "add").then(callback);
         },
 
-        addMaintenance(maintenance, relations, callback) {
-            if (typeof relations === "function") {
-                callback = relations;
-                relations = null;
-            }
+        addMaintenance(
+            maintenance: Requests["addMaintenance"]["args"][0],
+            relations: Requests["addMaintenance"]["args"][1],
+            callback: OnEnd<"addMaintenance">
+        ) {
             void request("addMaintenance", [maintenance, relations], "add").then(callback);
         },
 
-        addMonitorMaintenance(maintenanceID, monitors, callback) {
-            socketEmit("addMonitorMaintenance", maintenanceID, monitors, callback);
-        },
-
-        getMonitorMaintenance(maintenanceID, callback) {
-            socketEmit("getMonitorMaintenance", maintenanceID, callback);
-        },
-
-        deleteMonitor(monitorID, deleteChildren, callback) {
+        deleteMonitor(monitorID: number, deleteChildren: boolean, callback: OnAnswer<"deleteMonitor">) {
             socketEmit("deleteMonitor", monitorID, deleteChildren, callback);
         },
 
-        deleteMaintenance(maintenanceID, callback) {
+        deleteMaintenance(maintenanceID: ID, callback: OnAnswer<"deleteMaintenance">) {
             socketEmit("deleteMaintenance", maintenanceID, callback);
         },
 
-        addAPIKey(key, callback) {
+        addAPIKey(key: Requests["addAPIKey"]["args"][0], callback: OnEnd<"addAPIKey">) {
             void request("addAPIKey", [key], "addKey").then(callback);
         },
 
-        deleteAPIKey(keyID, callback) {
+        deleteAPIKey(keyID: ID, callback: OnAnswer<"deleteAPIKey">) {
             socketEmit("deleteAPIKey", keyID, callback);
         },
 
@@ -361,32 +345,29 @@ export const useAppStore = defineStore("app", {
             this.heartbeatList = {};
         },
 
-        clearEvents(monitorID, callback) {
+        clearEvents(monitorID: number, callback: OnAnswer<"clearEvents">) {
             socketEmit("clearEvents", monitorID, callback);
         },
 
-        clearHeartbeats(monitorID, callback) {
+        clearHeartbeats(monitorID: number, callback: OnAnswer<"clearHeartbeats">) {
             socketEmit("clearHeartbeats", monitorID, callback);
         },
 
-        clearStatistics(callback) {
+        clearStatistics(callback: OnAnswer<"clearStatistics">) {
             socketEmit("clearStatistics", callback);
         },
 
-        getMonitorBeats(monitorID, period, callback) {
-            socketEmit("getMonitorBeats", monitorID, period, callback);
-        },
-
-        getMonitorChartData(monitorID, period, callback) {
+        getMonitorChartData(
+            monitorID: number,
+            period: Requests["getMonitorChartData"]["args"][1],
+            callback: OnAnswer<"getMonitorChartData">
+        ) {
             socketEmit("getMonitorChartData", monitorID, period, callback);
         },
     },
 });
 
-/**
- * Initialize store watchers for favicon, version reload, remember, and route changes.
- * @returns {void}
- */
+/** Opens the connection, and keeps the badge of the favicon, the version of the page and `remember` up to date. */
 export function initAppStoreWatchers() {
     if (watchersInitialized) {
         return;

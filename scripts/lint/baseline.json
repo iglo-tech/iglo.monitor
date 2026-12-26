@@ -25,8 +25,7 @@
             "src/server/monitor-types/mqtt.ts",
             "src/server/tls-cert.ts",
             "src/stores/app.ts",
-            "src/util-frontend.ts",
-            "src/util/favicon-badge.ts"
+            "src/util-frontend.ts"
         ]
     },
     "import/consistent-type-specifier-style": {
@@ -102,7 +101,6 @@
             "src/server/monitor-types/rabbitmq.ts",
             "src/server/monitor-types/steam.ts",
             "src/server/process-helper.ts",
-            "src/stores/app.ts",
             "src/util-frontend.ts",
             "test/backend-test/monitors/websocket.test.ts"
         ]
@@ -320,8 +318,7 @@
             "src/server/shared-helpers.ts",
             "src/server/tls-cert.ts",
             "src/stores/app.ts",
-            "src/util-frontend.ts",
-            "src/util/favicon-badge.ts"
+            "src/util-frontend.ts"
         ]
     },
     "typescript/no-unsafe-assignment": {
@@ -362,7 +359,6 @@
             "src/serviceWorker.ts",
             "src/stores/app.ts",
             "src/util-frontend.ts",
-            "src/util/favicon-badge.ts",
             "src/util/native-websocket-client.ts",
             "test/e2e/util-test.ts",
             "test/manual-test-grpc/simple-grpc-server.ts"
@@ -380,7 +376,6 @@
             "src/composables/useLang.ts",
             "src/composables/useSocket.ts",
             "src/i18n.ts",
-            "src/mixins/appStore.ts",
             "src/notification-provider-metadata.ts",
             "src/server/http-utils.ts",
             "src/server/iglo-monitor-server.ts",
@@ -399,7 +394,6 @@
             "src/serviceWorker.ts",
             "src/stores/app.ts",
             "src/util-frontend.ts",
-            "src/util/favicon-badge.ts",
             "test/backend-test/composition-root.test.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/globalping.test.ts",
@@ -438,7 +432,6 @@
             "src/composables/useSocket.ts",
             "src/composables/useTheme.ts",
             "src/i18n.ts",
-            "src/mixins/appStore.ts",
             "src/notification-provider-metadata.ts",
             "src/server/docker.ts",
             "src/server/http-utils.ts",
@@ -462,7 +455,6 @@
             "src/serviceWorker.ts",
             "src/stores/app.ts",
             "src/util-frontend.ts",
-            "src/util/favicon-badge.ts",
             "test/e2e/util-test.ts",
             "test/manual-test-grpc/simple-grpc-server.ts"
         ]
@@ -474,7 +466,6 @@
             "src/composables/useDatetime.ts",
             "src/composables/useTheme.ts",
             "src/i18n.ts",
-            "src/mixins/appStore.ts",
             "src/notification-provider-metadata.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/json-query.ts",
@@ -488,7 +479,6 @@
             "src/server/tls-cert.ts",
             "src/stores/app.ts",
             "src/util-frontend.ts",
-            "src/util/favicon-badge.ts",
             "src/util/jwt-decode.ts",
             "test/backend-test/compiled-loader-smoke.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
@@ -702,7 +692,6 @@
             "src/server/monitor-types/rabbitmq.ts",
             "src/server/monitor-types/steam.ts",
             "src/server/process-helper.ts",
-            "src/stores/app.ts",
             "src/util-frontend.ts"
         ]
     },
