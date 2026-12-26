@@ -93,7 +93,7 @@ const queryMessage = (path: string | null, text: string) =>
     attempt<unknown>(() => {
         const parsed: unknown = JSON.parse(text);
         // The library refuses an empty setting itself.
-        return evaluateJsonata(path as string, parsed);
+        return evaluateJsonata((path ?? undefined) as string, parsed);
     });
 
 /** Whether the message is right. Fails if it is not, and returns what an up monitor shows. */
