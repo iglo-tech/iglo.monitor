@@ -1,5 +1,5 @@
-// @ts-nocheck
 import { createRouter, createWebHistory } from "vue-router";
+import type { RouteRecordRaw } from "vue-router";
 
 import EmptyLayout from "@/layouts/EmptyLayout.vue";
 import Layout from "@/layouts/Layout.vue";
@@ -28,7 +28,7 @@ import Proxies from "@/components/settings/Proxies.vue";
 import About from "@/components/settings/About.vue";
 import RemoteBrowsers from "@/components/settings/RemoteBrowsers.vue";
 
-const routes = [
+const routes: Array<RouteRecordRaw> = [
     {
         path: "/",
         redirect: "/dashboard",

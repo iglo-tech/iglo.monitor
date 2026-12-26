@@ -22,7 +22,10 @@ interface State extends AppState {
     remember: boolean;
 }
 
-/** Gets the reply of the server. Without a connection it waits for the next one. */
+/**
+ * Gets the reply of the server. Without a connection it waits for the next one. If the connection is lost after sending,
+ * it is never called.
+ */
 type OnAnswer<Name extends AnsweredName> = (answer: Answer<Name>) => void;
 /** Gets the reply of the server, or a refusal if the connection is lost. */
 type OnEnd<Name extends AnsweredName> = (result: Awaited<ReturnType<typeof request<Name>>>) => void;
@@ -31,7 +34,7 @@ type OnEnd<Name extends AnsweredName> = (result: Awaited<ReturnType<typeof reque
 interface Shown {
     ok: boolean;
     /** With `msgi18n`, a key of the translations, with the values for its placeholders if it has some. */
-    msg?: string | { key: string; values: ReadonlyArray<string> };
+    msg?: string | { key: string; values: Array<string> };
     msgi18n?: boolean;
 }
 
@@ -234,16 +237,16 @@ export const useAppStore = defineStore("app", {
             return getSocket();
         },
 
-        applyTranslation(msg: Shown["msg"]): string {
+        applyTranslation(msg: NonNullable<Shown["msg"]>): string {
             const t = i18n.global.t;
-            if (msg != null && typeof msg === "object") {
+            if (typeof msg === "object") {
                 return t(msg.key, msg.values);
             }
             return t(msg);
         },
 
         toastRes(res: Shown) {
-            if (res.msgi18n) {
+            if (res.msgi18n && res.msg !== undefined) {
                 res.msg = this.applyTranslation(res.msg);
             }
 

@@ -1,8 +1,16 @@
-// @ts-nocheck
 import { createI18n } from "vue-i18n/dist/vue-i18n.esm-browser.prod.js";
 import en from "@/lang/en.json" with { type: "json" };
 
-const languageList = {
+/** The names of the languages, by locale. */
+interface Languages {
+    [locale: string]: string;
+}
+
+interface Messages {
+    [locale: string]: { [key: string]: string };
+}
+
+const languageList: Languages = {
     "ar-SY": "العربية",
     "cs-CZ": "Čeština",
     "zh-HK": "繁體中文 (香港)",
@@ -53,11 +61,11 @@ const languageList = {
     "en-GB": "English (United Kingdom)",
 };
 
-let messages = {
+const messages: Messages = {
     en,
 };
 
-for (let lang in languageList) {
+for (const lang in languageList) {
     messages[lang] = {
         languageName: languageList[lang],
     };
@@ -68,9 +76,8 @@ const rtlLangs = new Set(["he-IL", "fa", "ar-SY", "ur"]);
 /**
  * Find the best matching locale to display
  * If no locale can be matched, the default is "en"
- * @returns {string} the locale that should be displayed
  */
-export function currentLocale() {
+export function currentLocale(): string {
     for (const locale of [localStorage.locale, navigator.language, ...navigator.languages]) {
         // localstorage might not have a value or there might not be a language in `navigator.language`
         if (!locale) {

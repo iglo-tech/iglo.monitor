@@ -88,4 +88,9 @@ test("shows on the favicon that a monitor is down", async ({ page }) => {
     await page.locator(".btn-danger", { hasText: "Down" }).click();
     await page.getByTestId("save-button").click();
     await expect(icon).toHaveAttribute("href", /^data:image\/png/);
+    const badge = await icon.evaluate((link: HTMLLinkElement) => link.href);
+
+    await page.locator(".btn-success", { hasText: "Up" }).click();
+    await page.getByTestId("save-button").click();
+    await expect(icon).not.toHaveAttribute("href", badge);
 });

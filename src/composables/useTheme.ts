@@ -1,18 +1,15 @@
-// @ts-nocheck
 import { ref, computed, watch } from "vue";
+import type { Router } from "vue-router";
 
 const system = ref(window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-const userTheme = ref(localStorage.theme || "auto");
-const userHeartbeatBar = ref(localStorage.heartbeatBarTheme || "normal");
-const styleElapsedTime = ref(localStorage.styleElapsedTime || "no-line");
+const userTheme = ref<string>(localStorage.theme || "auto");
+const userHeartbeatBar = ref<string>(localStorage.heartbeatBarTheme || "normal");
+const styleElapsedTime = ref<string>(localStorage.styleElapsedTime || "no-line");
 const path = ref("");
 
 let initialized = false;
 
-/**
- * Update the theme color meta tag
- * @returns {void}
- */
+/** Update the theme color meta tag */
 function updateThemeColorMeta() {
     const themeColor = document.querySelector("#theme-color");
     if (!themeColor) {
@@ -39,12 +36,8 @@ const theme = computed(() => {
 
 const isDark = computed(() => theme.value === "dark");
 
-/**
- * Initialize theme watchers and body classes (call once at app startup).
- * @param {import("vue-router").Router} router Vue router instance
- * @returns {void}
- */
-export function initTheme(router) {
+/** Initialize theme watchers and body classes (call once at app startup). */
+export function initTheme(router: Router) {
     if (initialized) {
         return;
     }
@@ -82,10 +75,7 @@ export function initTheme(router) {
     updateThemeColorMeta();
 }
 
-/**
- * Theme state and helpers shared across the app.
- * @returns {object} Theme composable API
- */
+/** Theme state and helpers shared across the app. */
 export function useTheme() {
     return {
         system,

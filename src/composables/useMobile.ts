@@ -1,14 +1,10 @@
-// @ts-nocheck
 import { ref, computed } from "vue";
 
 const windowWidth = ref(window.innerWidth);
 
 let initialized = false;
 
-/**
- * Add css-class "mobile" to body if needed
- * @returns {void}
- */
+/** Add css-class "mobile" to body if needed */
 function updateBody() {
     if (isMobile.value) {
         document.body.classList.add("mobile");
@@ -17,10 +13,7 @@ function updateBody() {
     }
 }
 
-/**
- * Handle screen resize
- * @returns {void}
- */
+/** Handle screen resize */
 function onResize() {
     windowWidth.value = window.innerWidth;
     updateBody();
@@ -28,10 +21,7 @@ function onResize() {
 
 const isMobile = computed(() => windowWidth.value <= 767.98);
 
-/**
- * Initialize mobile resize listener (call once at app startup).
- * @returns {void}
- */
+/** Initialize mobile resize listener (call once at app startup). */
 export function initMobile() {
     if (initialized) {
         return;
@@ -42,10 +32,7 @@ export function initMobile() {
     updateBody();
 }
 
-/**
- * Mobile viewport state shared across the app.
- * @returns {object} Mobile composable API
- */
+/** Mobile viewport state shared across the app. */
 export function useMobile() {
     return {
         windowWidth,
