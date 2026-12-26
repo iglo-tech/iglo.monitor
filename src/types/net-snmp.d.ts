@@ -24,7 +24,10 @@ declare module "net-snmp" {
         createV3Session(target: unknown, user: { name: unknown; level: number }, options: Options): Session;
         readonly Version: Readonly<Record<string, number | undefined>>;
         readonly SecurityLevel: { readonly noAuthNoPriv: number };
-        readonly ObjectType: Readonly<Record<number, string>> & { readonly NoSuchInstance: number };
+        readonly ObjectType: Readonly<Record<number, string>> & {
+            readonly NoSuchInstance: number;
+            readonly OctetString: number;
+        };
     };
     export default snmp;
 }

@@ -8,13 +8,11 @@ if (!echo || !("EchoService" in echo) || typeof echo.EchoService !== "function")
     throw new Error("Missing echo.EchoService in echo.proto");
 }
 
-/**
- * Echo service implementation
- * @param {object} call Call object
- * @param {Function} callback Callback function
- * @returns {void}
- */
-function Echo(call, callback) {
+interface Message {
+    message: string;
+}
+
+function Echo(call: grpc.ServerUnaryCall<Message, Message>, callback: grpc.sendUnaryData<Message>) {
     callback(null, { message: call.request.message });
 }
 
