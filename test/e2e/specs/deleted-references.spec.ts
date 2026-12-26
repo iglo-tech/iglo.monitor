@@ -13,6 +13,7 @@ function database(sql: string): Array<Record<string, string | null>> {
     const script = [
         'import { Database } from "bun:sqlite";',
         "const db = new Database(process.argv[1]);",
+        'db.run("PRAGMA busy_timeout = 5000");',
         'db.run("PRAGMA foreign_keys = OFF");',
         "console.log(JSON.stringify(db.query(process.argv[2]).all()));",
         "db.close();",

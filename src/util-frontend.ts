@@ -1,7 +1,7 @@
-// @ts-nocheck
 import dayjs from "dayjs";
-import { localeDirection, currentLocale } from "@/i18n";
+import { localeDirection, currentLocale, i18n } from "@/i18n";
 import { POSITION } from "vue-toastification";
+import type { PluginOptions } from "vue-toastification";
 
 const FALLBACK_TIME_ZONES = [
     "UTC",
@@ -33,10 +33,7 @@ const FALLBACK_TIME_ZONES = [
     "Pacific/Honolulu",
 ];
 
-/**
- * Returns IANA timezone identifiers supported by the current engine.
- * @returns {string[]} Supported timezone names.
- */
+/** Returns IANA timezone identifiers supported by the current engine. */
 function getSupportedTimeZones() {
     if (typeof Intl.supportedValuesOf === "function") {
         try {
@@ -49,13 +46,8 @@ function getSupportedTimeZones() {
     return FALLBACK_TIME_ZONES;
 }
 
-/**
- * Returns the offset from UTC in hours for a timezone.
- * @param {string} timeZone Timezone to get offset for
- * @param {Date} [date] Date used for DST-aware offsets
- * @returns {number} The offset from UTC in hours.
- */
-function getTimezoneOffsetHours(timeZone, date = new Date()) {
+/** Returns the offset from UTC in hours for a timezone. */
+function getTimezoneOffsetHours(timeZone: string, date = new Date()) {
     const parts = new Intl.DateTimeFormat("en-US", {
         timeZone,
         timeZoneName: "shortOffset",
@@ -77,12 +69,9 @@ function getTimezoneOffsetHours(timeZone, date = new Date()) {
     return sign * (hours + minutes / 60);
 }
 
-/**
- * Returns a list of timezones sorted by their offset from UTC.
- * @returns {object[]} A list of the given timezones sorted by their offset from UTC.
- */
+/** Returns a list of timezones sorted by their offset from UTC. */
 export function timezoneList() {
-    let result = [];
+    const result: Array<{ name: string; value: string; time: number }> = [];
     const timeZones = getSupportedTimeZones();
 
     for (let timezone of timeZones) {
@@ -110,10 +99,7 @@ export function timezoneList() {
     return result;
 }
 
-/**
- * Set the locale of the HTML page
- * @returns {void}
- */
+/** Set the locale of the HTML page */
 export function setPageLocale() {
     const html = document.documentElement;
     html.setAttribute("lang", currentLocale());
@@ -123,27 +109,23 @@ export function setPageLocale() {
 /**
  * Get the tag color options
  * Shared between components
- * @param {any} self Component
- * @returns {object[]} Colour options
  */
-export function colorOptions(self) {
+export function colorOptions() {
+    const { t } = i18n.global;
     return [
-        { name: self.$t("Gray"), color: "#4B5563" },
-        { name: self.$t("Red"), color: "#DC2626" },
-        { name: self.$t("Orange"), color: "#D97706" },
-        { name: self.$t("Green"), color: "#059669" },
-        { name: self.$t("Blue"), color: "#2563EB" },
-        { name: self.$t("Indigo"), color: "#4F46E5" },
-        { name: self.$t("Purple"), color: "#7C3AED" },
-        { name: self.$t("Pink"), color: "#DB2777" },
+        { name: t("Gray"), color: "#4B5563" },
+        { name: t("Red"), color: "#DC2626" },
+        { name: t("Orange"), color: "#D97706" },
+        { name: t("Green"), color: "#059669" },
+        { name: t("Blue"), color: "#2563EB" },
+        { name: t("Indigo"), color: "#4F46E5" },
+        { name: t("Purple"), color: "#7C3AED" },
+        { name: t("Pink"), color: "#DB2777" },
     ];
 }
 
-/**
- * Loads the toast timeout settings from storage.
- * @returns {object} The toast plugin options object.
- */
-export function loadToastSettings() {
+/** Loads the toast timeout settings from storage. */
+export function loadToastSettings(): PluginOptions {
     return {
         position: POSITION.BOTTOM_RIGHT,
         containerClassName: "toast-container mb-5",
@@ -159,12 +141,9 @@ export function loadToastSettings() {
     };
 }
 
-/**
- * Get timeout for success toasts
- * @returns {(number|boolean)} Timeout in ms. If false timeout disabled.
- */
+/** Get timeout for success toasts */
 export function getToastSuccessTimeout() {
-    let successTimeout = 20000;
+    let successTimeout: number | false = 20000;
 
     if (localStorage.toastSuccessTimeout !== undefined) {
         const parsedTimeout = parseInt(localStorage.toastSuccessTimeout);
@@ -180,12 +159,9 @@ export function getToastSuccessTimeout() {
     return successTimeout;
 }
 
-/**
- * Get timeout for error toasts
- * @returns {(number|boolean)} Timeout in ms. If false timeout disabled.
- */
+/** Get timeout for error toasts */
 export function getToastErrorTimeout() {
-    let errorTimeout = -1;
+    let errorTimeout: number | false = -1;
 
     if (localStorage.toastErrorTimeout !== undefined) {
         const parsedTimeout = parseInt(localStorage.toastErrorTimeout);
@@ -201,50 +177,31 @@ export function getToastErrorTimeout() {
     return errorTimeout;
 }
 
-const durationFormatOptions = { style: "long" };
-const relativeTimeFormatOptions = { numeric: "always" };
+const durationFormatOptions: Intl.DurationFormatOptions = { style: "long" };
+const relativeTimeFormatOptions: Intl.RelativeTimeFormatOptions = { numeric: "always" };
 
-let durationFormatLocale = currentLocale();
-/** @type {Intl.DurationFormat | undefined} */
-let durationFormatInstance;
-/** @type {Intl.RelativeTimeFormat | undefined} */
-let relativeTimeFormatInstance;
+/** Older browsers have no `DurationFormat`. */
+const createDurationFormatter = (locale: string) =>
+    Intl.DurationFormat === undefined
+        ? { relative: new Intl.RelativeTimeFormat(locale, relativeTimeFormatOptions) }
+        : { duration: new Intl.DurationFormat(locale, durationFormatOptions) };
 
-function initDurationFormatters() {
-    if (Intl.DurationFormat !== undefined) {
-        durationFormatInstance = new Intl.DurationFormat(durationFormatLocale, durationFormatOptions);
-        relativeTimeFormatInstance = undefined;
-    } else {
-        durationFormatInstance = undefined;
-        relativeTimeFormatInstance = new Intl.RelativeTimeFormat(durationFormatLocale, relativeTimeFormatOptions);
-    }
+let durationFormatter = createDurationFormatter(currentLocale());
+
+/** Update locale used for duration formatting. */
+export function setDurationFormatLocale(locale: string) {
+    durationFormatter = createDurationFormatter(locale);
 }
 
-initDurationFormatters();
-
-/**
- * Update locale used for duration formatting.
- * @param {string} locale Localization identifier (e.g., "en", "ar-sy").
- * @returns {void}
- */
-export function setDurationFormatLocale(locale) {
-    durationFormatLocale = locale;
-    initDurationFormatters();
-}
-
-/**
- * Convert seconds into a human-readable duration string.
- * @param {number} seconds Value in seconds.
- * @returns {string} Localized duration (days, hours, minutes, seconds).
- */
-export function formatDuration(seconds) {
+/** Convert seconds into a human-readable duration string. */
+export function formatDuration(seconds: number): string {
     const days = Math.floor(seconds / 86400);
     const hours = Math.floor((seconds % 86400) / 3600);
     const minutes = Math.floor(((seconds % 86400) % 3600) / 60);
     const secs = ((seconds % 86400) % 3600) % 60;
 
-    if (durationFormatInstance !== undefined) {
-        return durationFormatInstance.format({
+    if (durationFormatter.duration !== undefined) {
+        return durationFormatter.duration.format({
             days,
             hours,
             minutes,
@@ -252,9 +209,10 @@ export function formatDuration(seconds) {
         });
     }
 
-    const parts = [];
-    const toFormattedPart = (value, unitOfTime) => {
-        const partsArray = relativeTimeFormatInstance.formatToParts(value, unitOfTime);
+    const { relative } = durationFormatter;
+    const parts: Array<string> = [];
+    const toFormattedPart = (value: number, unitOfTime: Intl.RelativeTimeFormatUnit) => {
+        const partsArray = relative.formatToParts(value, unitOfTime);
         const filteredParts = partsArray
             .filter((part, index) => part.type === "integer" || (part.type === "literal" && index > 0))
             .map((part) => part.value);
@@ -278,5 +236,5 @@ export function formatDuration(seconds) {
     if (parts.length > 0) {
         return parts.join(" ");
     }
-    return relativeTimeFormatInstance.format(0, "second");
+    return relative.format(0, "second");
 }

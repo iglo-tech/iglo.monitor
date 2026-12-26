@@ -1,6 +1,5 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
-import { ContractServer, number, record, until } from "./harness";
+import { ContractServer, number, openDatabase, record, until } from "./harness";
 import { manualMaintenance, monitorPayload } from "./payloads";
 
 setDefaultTimeout(60_000);
@@ -34,7 +33,7 @@ test.each([
         expect(new Set(statuses())).toEqual(new Set([1]));
 
         const damage = () => {
-            const database = new Database(server.databasePath, { strict: true });
+            const database = openDatabase(server.databasePath);
             database.run("UPDATE monitor SET accepted_statuscodes_json = 'not json'");
             database.run("DELETE FROM heartbeat WHERE id < (SELECT MAX(id) FROM heartbeat)");
             database.close();
@@ -90,7 +89,7 @@ test("a monitor under maintenance stays so if it cannot be checked, without an a
 
         let count = 0;
         await server.restart(() => {
-            const database = new Database(server.databasePath, { strict: true });
+            const database = openDatabase(server.databasePath);
             database.run("UPDATE monitor SET accepted_statuscodes_json = 'not json'");
             database.close();
             server.outbound.requests.length = 0;

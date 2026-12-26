@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
 import { sessionEvents } from "./events";
-import { ContractServer, number, otherUsername, record } from "./harness";
+import { ContractServer, number, openDatabase, otherUsername, record } from "./harness";
 import type { Client, Fields } from "./harness";
 import { manualMaintenance, monitorPayload } from "./payloads";
 
@@ -219,7 +218,7 @@ test("an event of another account leaves a running monitor and maintenance runni
     const window = record(await admin.request("addMaintenance", manualMaintenance, { monitors: [{ id }] }));
     const maintenance = number(window.maintenanceID);
     // The product allows no interval below 20 seconds.
-    const database = new Database(server.databasePath, { strict: true });
+    const database = openDatabase(server.databasePath);
     database.run("UPDATE monitor SET interval = 0.2 WHERE id = ?", [id]);
     database.close();
     expect(await admin.request("resumeMonitor", group)).toMatchObject({ ok: true });

@@ -13,6 +13,7 @@ function query(sql: string, values: Array<Value> = []) {
         'import { Database } from "bun:sqlite";',
         "const [file, sql, values] = process.argv.slice(-3);",
         "const db = new Database(file);",
+        'db.run("PRAGMA busy_timeout = 5000");',
         "console.log(JSON.stringify(db.query(sql).all(...JSON.parse(values))));",
         "db.close();",
     ].join("\n");

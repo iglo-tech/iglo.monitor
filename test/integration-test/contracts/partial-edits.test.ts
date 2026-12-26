@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
-import { ContractServer, number, record } from "./harness";
+import { ContractServer, number, openDatabase, record } from "./harness";
 import type { Client, Fields } from "./harness";
 import { everyField, monitorPayload } from "./payloads";
 
@@ -28,7 +27,7 @@ const differences = (before: Fields, after: Fields) =>
     Object.keys(before).filter((column) => !Bun.deepEquals(before[column], after[column]));
 
 function write(statement: string) {
-    const database = new Database(server.databasePath, { strict: true });
+    const database = openDatabase(server.databasePath);
     database.run("PRAGMA foreign_keys = OFF");
     database.run(statement);
     database.close();

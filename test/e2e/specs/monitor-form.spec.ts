@@ -1,5 +1,5 @@
-// @ts-nocheck
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import dns2 from "dns2";
 import { login, restoreSqliteSnapshot, screenshot, openFromDetails } from "../util-test";
 import { url as serverUrl } from "../../../config/playwright.config";
@@ -19,13 +19,13 @@ async function startDnsFixture() {
                     ns,
                 });
             }
-            send(response);
+            void send(response);
         },
     });
 
-    await new Promise((resolve) => {
+    await new Promise<void>((resolve) => {
         server.once("listening", resolve);
-        server.listen({ udp: { port: 0, address: "127.0.0.1", type: "udp4" } });
+        void server.listen({ udp: { port: 0, address: "127.0.0.1", type: "udp4" } });
     });
 
     return server;
@@ -33,21 +33,21 @@ async function startDnsFixture() {
 
 /**
  * Selects the monitor type from the dropdown.
- * @param {import('@playwright/test').Page} page - The Playwright page instance.
- * @param {string} monitorType - The monitor type to select (default is "dns").
- * @returns {Promise<void>} - A promise that resolves when the monitor type is selected.
+ * @param page - The Playwright page instance.
+ * @param monitorType - The monitor type to select (default is "dns").
+ * @returns A promise that resolves when the monitor type is selected.
  */
-async function selectMonitorType(page, monitorType = "dns") {
+async function selectMonitorType(page: Page, monitorType = "dns") {
     const monitorTypeSelect = page.getByTestId("monitor-type-select");
     await expect(monitorTypeSelect).toBeVisible();
     await monitorTypeSelect.selectOption(monitorType);
 
-    const selectedValue = await monitorTypeSelect.evaluate((select) => select.value);
+    const selectedValue = await monitorTypeSelect.evaluate((select: HTMLSelectElement) => select.value);
     expect(selectedValue).toBe(monitorType);
 }
 
-function collectSentSocketEvents(page) {
-    const events = [];
+function collectSentSocketEvents(page: Page) {
+    const events: Array<string> = [];
     page.on("websocket", (socket) => {
         socket.on("framesent", ({ payload }) => {
             try {
@@ -61,24 +61,24 @@ function collectSentSocketEvents(page) {
     return events;
 }
 
-async function expectBootstrapModalCleanup(page) {
+async function expectBootstrapModalCleanup(page: Page) {
     await expect(page.locator(".modal.show")).toHaveCount(0);
     await expect(page.locator(".modal-backdrop")).toHaveCount(0);
     await expect(page.locator("body")).not.toHaveClass(/modal-open/);
 }
 
 test.describe("Monitor Form", () => {
-    let dnsFixture;
+    let dnsFixture: Awaited<ReturnType<typeof startDnsFixture>>;
 
-    test.beforeEach(async ({ page }) => {
-        await restoreSqliteSnapshot(page);
+    test.beforeEach(async () => {
+        await restoreSqliteSnapshot();
         dnsFixture = await startDnsFixture();
     });
 
     test.afterEach(async () => {
-        await new Promise((resolve) => {
+        await new Promise<void>((resolve) => {
             dnsFixture.once("close", resolve);
-            dnsFixture.close();
+            void dnsFixture.close();
         });
     });
 
@@ -115,38 +115,41 @@ test.describe("Monitor Form", () => {
         await expect(retries).toHaveAttribute("min", "0");
         await expect(retries).toHaveAttribute("max", "100");
         await retries.fill("101");
-        expect(await retries.evaluate((input) => input.checkValidity())).toBe(false);
+        expect(await retries.evaluate((input: HTMLInputElement) => input.checkValidity())).toBe(false);
         await retries.fill("100");
-        expect(await retries.evaluate((input) => input.checkValidity())).toBe(true);
+        expect(await retries.evaluate((input: HTMLInputElement) => input.checkValidity())).toBe(true);
 
         const redirects = page.locator("#maxRedirects");
         await expect(redirects).toHaveAttribute("min", "0");
         await expect(redirects).toHaveAttribute("max", "100");
         await redirects.fill("101");
-        expect(await redirects.evaluate((input) => input.checkValidity())).toBe(false);
+        expect(await redirects.evaluate((input: HTMLInputElement) => input.checkValidity())).toBe(false);
         await redirects.fill("100");
-        expect(await redirects.evaluate((input) => input.checkValidity())).toBe(true);
+        expect(await redirects.evaluate((input: HTMLInputElement) => input.checkValidity())).toBe(true);
 
         const timeout = page.locator("#timeout");
         await expect(timeout).toHaveAttribute("min", "0");
         await expect(timeout).toHaveAttribute("step", "0.1");
         await timeout.fill("0.01");
-        expect(await timeout.evaluate((input) => input.checkValidity())).toBe(false);
+        expect(await timeout.evaluate((input: HTMLInputElement) => input.checkValidity())).toBe(false);
         await timeout.fill("0.1");
-        expect(await timeout.evaluate((input) => input.checkValidity())).toBe(true);
+        expect(await timeout.evaluate((input: HTMLInputElement) => input.checkValidity())).toBe(true);
     });
 
     test("keeps the focus on the type select while the arrow keys go through the types", async ({ page }) => {
         await page.goto("./add");
         await login(page);
         const select = page.getByTestId("monitor-type-select");
-        const types = await select.locator("option").evaluateAll((options) => options.map((option) => option.value));
+        const types = await select
+            .locator("option")
+            .evaluateAll((options: Array<HTMLOptionElement>) => options.map((option) => option.value));
         await select.focus();
 
-        for (const [key, expected] of [
+        const steps: Array<[key: string, expected: Array<string>]> = [
             ["ArrowDown", types.slice(1)],
             ["ArrowUp", types.slice(0, -1).reverse()],
-        ]) {
+        ];
+        for (const [key, expected] of steps) {
             for (const type of expected) {
                 await page.keyboard.press(key);
                 await expect(select).toHaveValue(type);

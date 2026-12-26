@@ -1,9 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import path from "node:path";
 import { brotliDecompressSync } from "node:zlib";
-import { ContractServer, number, record, string, until } from "./harness";
+import { ContractServer, number, openDatabase, record, string, until } from "./harness";
 import type { Client, Fields } from "./harness";
 import { stubCertificate } from "./outbound-stub";
 import type { OutboundRequest } from "./outbound-stub";
@@ -203,7 +202,7 @@ describe("history", () => {
 
     test("getMonitorBeats returns the stored rows of the period", async () => {
         const old = "2001-01-01 00:00:00.000";
-        const database = new Database(server.databasePath);
+        const database = openDatabase(server.databasePath);
         database.run("INSERT INTO heartbeat (monitor_id, status, msg, time) VALUES (?, 1, 'old', ?)", [id, old]);
         database.close();
         const rows = beats(id);
@@ -566,7 +565,7 @@ test("a group reports the worst state of its active children", async () => {
     for (const [child, status, msg] of states) {
         if (child) {
             const { id } = await firstBeat({ type: "manual", parent: null, ...child });
-            const database = new Database(server.databasePath);
+            const database = openDatabase(server.databasePath);
             database.run("UPDATE monitor SET parent = ? WHERE id = ?", [group, id]);
             database.close();
         }

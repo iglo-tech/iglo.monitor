@@ -153,3 +153,4 @@ test/globalping-check.ts
 test/backend-test/globalping.test.ts
 test/backend-test/json-query.test.ts
 test/backend-test/oauth-client-credentials.test.ts
+test/e2e

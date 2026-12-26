@@ -30,6 +30,7 @@ function storedNames(sql: string, monitorName: string): string[] {
     const script = [
         'import { Database } from "bun:sqlite";',
         "const db = new Database(process.argv[1]);",
+        'db.run("PRAGMA busy_timeout = 5000");',
         "const rows = db.query(process.argv[2]).all(process.argv[3]);",
         "console.log(JSON.stringify(rows.map((row) => row.name)));",
         "db.close();",
@@ -58,6 +59,7 @@ function changeDatabase(sql: string) {
     const script = [
         'import { Database } from "bun:sqlite";',
         "const db = new Database(process.argv[1]);",
+        'db.run("PRAGMA busy_timeout = 5000");',
         'db.run("PRAGMA foreign_keys = OFF");',
         "db.run(process.argv[2]);",
         "db.close();",

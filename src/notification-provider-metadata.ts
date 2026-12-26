@@ -1,10 +1,15 @@
-// @ts-nocheck
+/** Either the name itself or its key in the translations. */
+type Label = { label: string; labelKey?: undefined } | { label?: undefined; labelKey: string };
+type Provider = Label & { module: string; categories: ReadonlyArray<string> };
 
-/**
- * Category order and i18n label keys for the add-notification dropdown.
- * @type {ReadonlyArray<{ id: string, labelKey: string }>}
- */
-const NOTIFICATION_PROVIDER_CATEGORIES = [
+interface Providers {
+    readonly [name: string]: Provider;
+}
+
+type Translate = (key: string) => string;
+
+/** Category order and i18n label keys for the add-notification dropdown. */
+const NOTIFICATION_PROVIDER_CATEGORIES: ReadonlyArray<{ id: string; labelKey: string }> = [
     { id: "universal", labelKey: "notificationUniversal" },
     { id: "chatPlatforms", labelKey: "notificationChatPlatforms" },
     { id: "pushServices", labelKey: "notificationPushServices" },
@@ -16,11 +21,8 @@ const NOTIFICATION_PROVIDER_CATEGORIES = [
     { id: "regional", labelKey: "notificationRegional" },
 ];
 
-/**
- * Single source of truth for notification provider module paths, display labels, and categories.
- * @type {Record<string, { module: string, label?: string, labelKey?: string, categories: string[] }>}
- */
-const NOTIFICATION_PROVIDER_REGISTRY = {
+/** Single source of truth for notification provider module paths, display labels, and categories. */
+const NOTIFICATION_PROVIDER_REGISTRY: Providers = {
     apprise: { module: "apprise", labelKey: "apprise", categories: ["universal"] },
     webhook: { module: "webhook", label: "Webhook", categories: ["universal"] },
 
@@ -150,24 +152,22 @@ function getNotificationProviderModuleMap() {
     );
 }
 
-function getNotificationProviderDisplayLabel(meta, translate) {
-    if (meta.labelKey) {
+function getNotificationProviderDisplayLabel(meta: Label, translate: Translate): string {
+    if (meta.labelKey !== undefined) {
         return translate(meta.labelKey);
     }
     return meta.label;
 }
 
-function sortProvidersByLabel(providers) {
+function sortProvidersByLabel(providers: Record<string, string>) {
     return Object.fromEntries(Object.entries(providers).sort(([, a], [, b]) => a.localeCompare(b)));
 }
 
-/**
- * Build grouped provider labels for the add-notification dropdown.
- * @param {(key: string) => string} translate
- * @returns {Record<string, Record<string, string>>}
- */
-function buildNotificationNameList(translate) {
-    const groups = Object.fromEntries(NOTIFICATION_PROVIDER_CATEGORIES.map((category) => [category.id, {}]));
+/** Build grouped provider labels for the add-notification dropdown. */
+function buildNotificationNameList(translate: Translate) {
+    const groups: Record<string, Record<string, string>> = Object.fromEntries(
+        NOTIFICATION_PROVIDER_CATEGORIES.map((category) => [category.id, {}])
+    );
 
     for (const [providerKey, meta] of Object.entries(NOTIFICATION_PROVIDER_REGISTRY)) {
         const label = getNotificationProviderDisplayLabel(meta, translate);

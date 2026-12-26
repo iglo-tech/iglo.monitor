@@ -22,7 +22,6 @@
             "src/pages/Details.vue",
             "src/pages/EditMonitor.vue",
             "src/server/tls-cert.ts",
-            "src/stores/app.ts",
             "src/util-frontend.ts"
         ]
     },
@@ -98,11 +97,7 @@
     },
     "no-useless-assignment": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": [
-            "src/components/PingChart.vue",
-            "src/pages/EditMonitor.vue",
-            "test/e2e/specs/domain-expiry-notification.spec.ts"
-        ]
+        "files": ["src/components/PingChart.vue", "src/pages/EditMonitor.vue"]
     },
     "object-shorthand": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
@@ -128,7 +123,6 @@
             "scripts/admin/remove-2fa.ts",
             "scripts/dev/simple-dns-server.ts",
             "scripts/dev/simple-mqtt-server.ts",
-            "src/i18n.ts",
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-http.ts",
@@ -273,9 +267,6 @@
             "src/composables/useDatetime.ts",
             "src/composables/useSocket.ts",
             "src/composables/useTheme.ts",
-            "src/i18n.ts",
-            "src/main.ts",
-            "src/notification-provider-metadata.ts",
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
@@ -295,13 +286,8 @@
             "scripts/benchmark/probes/minimal-bun.ts",
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
-            "scripts/dev/simple-dns-server.ts",
-            "src/composables/useLang.ts",
             "src/composables/useSocket.ts",
-            "src/composables/useTheme.ts",
             "src/i18n.ts",
-            "src/notification-provider-metadata.ts",
-            "src/router.ts",
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-http.ts",
@@ -313,11 +299,8 @@
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/tls-cert.ts",
-            "src/serviceWorker.ts",
             "src/stores/app.ts",
-            "src/util-frontend.ts",
             "src/util/native-websocket-client.ts",
-            "test/e2e/util-test.ts",
             "test/manual-test-grpc/simple-grpc-server.ts"
         ]
     },
@@ -329,11 +312,7 @@
             "scripts/benchmark/probes/minimal-bun.ts",
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
-            "scripts/dev/simple-dns-server.ts",
-            "src/composables/useLang.ts",
-            "src/composables/useSocket.ts",
             "src/i18n.ts",
-            "src/notification-provider-metadata.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/monitor-types/tcp.ts",
@@ -341,9 +320,7 @@
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/tls-cert.ts",
-            "src/serviceWorker.ts",
             "src/stores/app.ts",
-            "src/util-frontend.ts",
             "test/backend-test/composition-root.test.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/http-client.test.ts",
@@ -355,13 +332,7 @@
             "test/backend-test/monitors/websocket.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/runtime-registry-callsite.test.ts",
-            "test/e2e/specs/auth-security.spec.ts",
-            "test/e2e/specs/domain-expiry-notification.spec.ts",
-            "test/e2e/specs/maintenance.spec.ts",
-            "test/e2e/specs/monitor-form.spec.ts",
-            "test/e2e/specs/notification-dialog.spec.ts",
             "test/e2e/specs/sqlite-snapshot.spec.ts",
-            "test/e2e/util-test.ts",
             "test/manual-test-grpc/simple-grpc-server.ts",
             "test/mock-testdb.ts"
         ]
@@ -374,12 +345,7 @@
             "scripts/admin/reset-password.ts",
             "scripts/benchmark/startup-memory.ts",
             "scripts/build/smoke-aot.ts",
-            "scripts/dev/simple-dns-server.ts",
-            "src/composables/useLang.ts",
-            "src/composables/useSocket.ts",
-            "src/composables/useTheme.ts",
             "src/i18n.ts",
-            "src/notification-provider-metadata.ts",
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
@@ -388,10 +354,7 @@
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/tls-cert.ts",
-            "src/serviceWorker.ts",
             "src/stores/app.ts",
-            "src/util-frontend.ts",
-            "test/e2e/util-test.ts",
             "test/manual-test-grpc/simple-grpc-server.ts"
         ]
     },
@@ -399,17 +362,12 @@
         "reason": "temporary: `any` flows through files still on @ts-nocheck or untyped contracts; the rewrite of each file types them (#110-#119)",
         "files": [
             "scripts/benchmark/startup-memory.ts",
-            "src/composables/useDatetime.ts",
-            "src/composables/useTheme.ts",
             "src/i18n.ts",
-            "src/notification-provider-metadata.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/process-helper.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
             "src/server/tls-cert.ts",
-            "src/stores/app.ts",
-            "src/util-frontend.ts",
             "src/util/jwt-decode.ts",
             "test/backend-test/compiled-loader-smoke.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
@@ -421,11 +379,7 @@
             "test/backend-test/monitors/tcp.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/runtime-registry-callsite.test.ts",
-            "test/e2e/specs/maintenance.spec.ts",
-            "test/e2e/specs/monitor-form.spec.ts",
-            "test/e2e/specs/notification-dialog.spec.ts",
-            "test/e2e/specs/sqlite-snapshot.spec.ts",
-            "test/e2e/util-test.ts"
+            "test/e2e/specs/sqlite-snapshot.spec.ts"
         ]
     },
     "typescript/no-unsafe-type-assertion": {

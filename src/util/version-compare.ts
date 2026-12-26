@@ -1,6 +1,4 @@
-// @ts-nocheck
-
-function parseVersion(version) {
+function parseVersion(version: string) {
     const str = String(version);
     const prereleaseIndex = str.indexOf("-");
     const main = prereleaseIndex === -1 ? str : str.slice(0, prereleaseIndex);
@@ -12,7 +10,7 @@ function parseVersion(version) {
     };
 }
 
-function compareValues(a, b) {
+function compareValues(a: string, b: string) {
     const left = parseVersion(a);
     const right = parseVersion(b);
     const length = Math.max(left.parts.length, right.parts.length);
@@ -51,14 +49,8 @@ function compareValues(a, b) {
     return 0;
 }
 
-/**
- * Compare two version strings.
- * @param {string} a First version.
- * @param {string} b Second version.
- * @param {string} operator Comparison operator: >, <, =.
- * @returns {boolean} Comparison result.
- */
-function compare(a, b, operator) {
+/** Compares two versions with `>`, `<`, `=` or `==`. */
+function compare(a: string, b: string, operator: string) {
     const result = compareValues(a, b);
     switch (operator) {
         case ">":
@@ -74,5 +66,3 @@ function compare(a, b, operator) {
 }
 
 export { compare };
-
-export default { compare };
