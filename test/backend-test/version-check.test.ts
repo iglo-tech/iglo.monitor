@@ -95,6 +95,26 @@ test("it is checked again every 48 hours, and no more once the services end", as
     expect(get).toHaveBeenCalledTimes(3);
 });
 
+test("the 48 hours count from the start of a check, also when it is slow or never ends", () =>
+    run(
+        Effect.gen(function* () {
+            const slow = Promise.withResolvers<{ data: { tag_name: string } }>();
+            release = () => slow.promise;
+            yield* start;
+            yield* pass(1);
+            slow.resolve({ data: { tag_name: "v9.8.7" } });
+            yield* pass(0);
+            expect(yield* latest).toBe("9.8.7");
+            release = () => Promise.withResolvers<never>().promise;
+            yield* pass(46);
+            expect(get).toHaveBeenCalledTimes(1);
+            yield* pass(1);
+            expect(get).toHaveBeenCalledTimes(2);
+            yield* pass(48);
+            expect(get).toHaveBeenCalledTimes(3);
+        })
+    ));
+
 test("the end of the services interrupts a request that still runs", async () => {
     let signal: AbortSignal | undefined;
     release = (interruption) => {

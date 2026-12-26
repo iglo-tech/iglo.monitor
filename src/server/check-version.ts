@@ -52,7 +52,12 @@ export class VersionChecker extends Context.Service<
 
             return VersionChecker.of({
                 latestVersion: Ref.get(latest),
-                start: Effect.asVoid(Effect.forkIn(Effect.repeat(check, Schedule.fixed(INTERVAL)), scope)),
+                // Each check has a fiber of its own, so a slow one does not delay the next.
+                start: Effect.forkIn(check, scope).pipe(
+                    Effect.repeat(Schedule.fixed(INTERVAL)),
+                    Effect.forkIn(scope),
+                    Effect.asVoid
+                ),
             });
         })
     );
