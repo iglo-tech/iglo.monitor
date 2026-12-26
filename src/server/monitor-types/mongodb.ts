@@ -215,7 +215,7 @@ export const mongodbCheck: MonitorCheck<typeof MongodbSettings.Type> = {
             {
                 name: NAME,
                 open: open(settings.database_connection_string ?? "", timeoutMs),
-                close: (client) => client.close(),
+                close: (client) => attempt(() => client.close()),
                 cut,
             },
             timeoutMs,
