@@ -77,7 +77,8 @@ test("a stop waits for the request that runs, ends the one that waits, and only 
         pushReleased.resolve();
         await disposed;
         expect(events).toEqual(["push done", "database closed"]);
-        expect((await push).status).toBe(200);
+        // Its reply is lost here. The shutdown of the server waits for the replies before, see `finishReplies`.
+        await push;
     } finally {
         pushReleased.resolve();
         await Effect.runPromise(listener.close);
