@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import { createHmac } from "node:crypto";
 import { ContractServer, credentials, record, string, until } from "./harness";
 import type { Client } from "./harness";
+import { monitorPayload } from "./payloads";
 
 setDefaultTimeout(60_000);
 
@@ -244,6 +245,31 @@ describe("login", () => {
             await expectClosed(client);
         }
     );
+
+    test("a large monitor can be saved, and only a message over 4 MiB ends the connection", async () => {
+        const client = await connect();
+        await client.login();
+        const body = JSON.stringify(
+            Array.from({ length: 25_000 }, (_, id) => ({ id, note: 'He said "hello" to all of them' }))
+        );
+        const tlsCa = `${"A".repeat(64)}\n`.repeat(4000);
+        const fields = { type: "http", active: false, httpBodyEncoding: "json", method: "POST", body, tlsCa };
+        const payload = monitorPayload(fields);
+        expect(Buffer.byteLength(JSON.stringify(payload))).toBeGreaterThan(1_600_000);
+        const added = record(await client.request("add", payload));
+        expect(added).toMatchObject({ ok: true });
+        const { monitor } = record(await client.request("getMonitor", added.monitorID));
+        const stored = record(monitor);
+        expect(stored.body === body && stored.tlsCa === tlsCa).toBe(true);
+        expect(await client.request("deleteMonitor", added.monitorID, false)).toMatchObject({ ok: true });
+
+        const other = await connect();
+        await other.login();
+        const replies = client.track("getMonitor", "x".repeat(4 * 1024 * 1024));
+        await until(() => client.closed, "the connection to close");
+        expect(replies).toEqual([]);
+        expect(await other.request("twoFAStatus")).toMatchObject({ ok: true });
+    });
 
     test("a client that leaves during its login disturbs nobody", async () => {
         const other = await connect();

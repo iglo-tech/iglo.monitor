@@ -23,6 +23,7 @@ const programs = {
     tailscale: script(
         "$4",
         `up) echo 'pong from peer (100.64.0.1) via DERP(fra) in 12ms' ;;
+        bare) echo 'pong from peer (100.64.0.1)' ;;
         late) echo 'ping "late" timed out' ;;
         unknown) echo 'no matching peer' ;;
         self) echo '100.64.0.2 is local Tailscale IP' ;;
@@ -103,6 +104,12 @@ test("tailscale-ping", async () => {
     const up = await checkBeat(client, { type: "tailscale-ping", hostname: "up" });
     expect(up).toEqual({ status: UP, msg: "OK", ping: 12 });
     expect(calls("tailscale")).toEqual(["ping --c 1 up"]);
+    // A pong that does not say how long it took has no response time.
+    expect(await checkBeat(client, { type: "tailscale-ping", hostname: "bare" })).toEqual({
+        status: UP,
+        msg: "OK",
+        ping: null,
+    });
     for (const hostname of ["late", "unknown", "self", "odd", "broken", "mute"]) {
         const result = await checkTailscale(hostname);
         expect(result.status).toBe(DOWN);

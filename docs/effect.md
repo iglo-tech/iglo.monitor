@@ -50,6 +50,9 @@ Importing `{ Effect } from "effect"` loads every module, which costs memory and 
   cannot start without inside it.
 - **Another database file** gets a service of its own around `makeDatabaseConnection`, with its own store, template and
   upgrades. It knows nothing of `kuma.db`.
+- **Requests:** [`HttpListener`](../src/server/http-listener.ts) owns the port. It runs one effect for each request,
+  [`handleRequest`](../src/server/routers/request-handler.ts), which asks the routers one after the other. A router
+  returns an effect with the response, or with `null` if the request is not for it.
 - **The snapshot routes of the end-to-end tests** ([`snapshot-routes.ts`](../src/server/snapshot-routes.ts)) close and
   open the same connection with `KumaDatabase`, inside `maintain`. Only development loads them; the executable does not
   contain them. The rescue commands in `scripts/admin/` build the same layer in a runtime of their own.
