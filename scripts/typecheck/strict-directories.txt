@@ -91,5 +91,6 @@ src/server/monitor-types/radius.ts
 src/server/http-utils.ts
 src/server/monitor-types/gamedig.ts
 src/server/monitor-types/steam.ts
+test/backend-test/http-utils.test.ts
 test/backend-test/monitors/gamedig.test.ts
 test/backend-test/monitors/steam.test.ts

@@ -11,7 +11,7 @@ export function checkStatusCode(status: number, acceptedCodes: unknown) {
             log.error("monitor", `Accepted status code not a string. ${String(range)} is of type ${typeof range}`);
             return false;
         }
-        const [from = Number.NaN, to = from, ...others] = range.split("-").map((part) => Number.parseInt(part, 10));
+        const [from = Number.NaN, to = from, ...others] = range.split("-").map((part) => Number.parseInt(part));
         if (others.length > 0) {
             log.error("monitor", `${range} is not a valid status code range`);
             return false;
