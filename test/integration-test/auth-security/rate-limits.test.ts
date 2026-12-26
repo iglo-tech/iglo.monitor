@@ -1,10 +1,9 @@
-// @ts-nocheck
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { Fields } from "@/../test/integration-test/contracts/harness";
 import { binaryPath, connectRealtime, ctx, lowCostPasswordHash, registerCleanup, startApp, stopApp } from "./harness";
 
 registerCleanup();
@@ -26,7 +25,7 @@ afterAll(() => {
 });
 
 /** Checks how many requests were blocked, when one token per `refillMs` came back since `startedAt`. */
-function expectBlocked(results: Array<{ msg?: string }>, expected: number, startedAt: number, refillMs: number) {
+function expectBlocked(results: Array<Fields>, expected: number, startedAt: number, refillMs: number) {
     const refilled = binaryPath ? Math.floor((performance.now() - startedAt) / refillMs) : 0;
     const blocked = results.filter((result) => result.msg === "Too frequently, try again later.").length;
     expect(blocked).toBeLessThanOrEqual(expected);
@@ -149,7 +148,7 @@ describe("production authentication boundaries", () => {
         port = await startApp();
         socket = await connectRealtime(port);
         // The attempts come from several addresses, so that only the limits of the names are reached.
-        const connectFrom = (address) => connectRealtime(port, { "x-forwarded-for": address });
+        const connectFrom = (address: string) => connectRealtime(port, { "x-forwarded-for": address });
         expect(
             (
                 await socket.request("login", {

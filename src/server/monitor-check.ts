@@ -3,18 +3,16 @@ import utc from "dayjs/plugin/utc";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import { DOWN, MAINTENANCE, PENDING, UP } from "@/constants";
-import { version } from "@/package-meta";
 import type { CertificateObserver } from "@/server/certificate-observer";
 import { countFailure, newBeat } from "@/server/checked-beat";
 import type { CheckedBeat, PreviousBeat } from "@/server/checked-beat";
 import { CheckError, describeConnectionError, hostOf, secretsOfMonitor } from "@/server/connection-error";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import { HttpClientError } from "@/server/http-client";
-import { parseJsonSetting } from "@/server/json-setting";
 import { log } from "@/server/logger";
 import { legacyMonitor } from "@/server/legacy-monitor";
 import type { checkHttpMonitor } from "@/server/monitor-http";
-import type { CheckFindings, PlainMonitor, StoredValue } from "@/server/monitor-record";
+import type { CheckFindings, PlainMonitor } from "@/server/monitor-record";
 import { findSettingsError } from "@/server/monitor-json-settings";
 import { checkPush, recheckPush } from "@/server/push-check";
 import { prepareCheck } from "@/server/monitor-types/check";
@@ -50,7 +48,6 @@ export interface CheckedMonitor extends Omit<HttpMonitor, "id"> {
     retryInterval: number;
     maxretries: number;
     subtype?: unknown;
-    mqttCheckType?: StoredValue;
     hostname: string;
     port?: number | null;
     grpcUrl?: unknown;
@@ -66,12 +63,6 @@ export interface CheckedMonitor extends Omit<HttpMonitor, "id"> {
     radiusCalledStationId?: string | null;
     radiusCallingStationId?: string | null;
     radiusSecret: string;
-    kafkaProducerBrokers: string;
-    kafkaProducerTopic?: unknown;
-    kafkaProducerMessage?: unknown;
-    kafkaProducerAllowAutoTopicCreation?: unknown;
-    kafkaProducerSsl?: unknown;
-    kafkaProducerSaslOptions: string;
     domainExpiryNotification?: unknown;
     retry_only_on_status_code_failure?: unknown;
     isUpsideDown(): boolean;
@@ -132,40 +123,18 @@ function checkedMonitor(monitor: PlainMonitor, { memory }: CheckRun) {
     if (memory.checked?.from !== monitor) {
         const checked = legacyMonitor(monitor);
         if (memory.checked) {
-            const { mqttCheckType } = memory.checked.monitor;
             const oauthAccessToken: unknown = memory.checked.monitor.oauthAccessToken;
-            Object.assign(checked, { oauthAccessToken, mqttCheckType });
+            Object.assign(checked, { oauthAccessToken });
         }
         memory.checked = { from: monitor, monitor: checked };
     }
     return memory.checked.monitor;
 }
 
-/** The monitor as an alert shows it. The MQTT type chooses how to check a message once it has got one (#113). */
+/** The monitor as an alert shows it. The MQTT type chooses how to check a message once it has got one. */
 function alertedMonitor(monitor: PlainMonitor, { memory }: CheckRun): PlainMonitor {
-    const used = memory.checked?.monitor.mqttCheckType;
-    return used === undefined || used === monitor.mqtt_check_type ? monitor : { ...monitor, mqtt_check_type: used };
-}
-
-async function checkKafkaProducer(monitor: CheckedMonitor, model: CheckedBeat) {
-    const startTime = dayjs().valueOf();
-    const { kafkaProducerAsync } = await import("@/server/kafka");
-    model.msg = await kafkaProducerAsync(
-        parseJsonSetting(monitor.kafkaProducerBrokers),
-        monitor.kafkaProducerTopic,
-        monitor.kafkaProducerMessage,
-        {
-            allowAutoTopicCreation: monitor.kafkaProducerAllowAutoTopicCreation,
-            ssl: monitor.kafkaProducerSsl,
-            clientId: `iglo.monitor/${version}`,
-            interval: monitor.interval,
-            timeout: monitor.timeout,
-            connectionTimeout: monitor.timeout,
-        },
-        parseJsonSetting(monitor.kafkaProducerSaslOptions)
-    );
-    model.status = UP;
-    model.ping = dayjs().valueOf() - startTime;
+    const { mqttCheckType } = memory;
+    return mqttCheckType === undefined ? monitor : { ...monitor, mqtt_check_type: mqttCheckType };
 }
 
 /** Runs a registry type and puts what it found into the beat. Throws if it failed. */
@@ -240,14 +209,26 @@ async function checkTarget(target: Target, model: CheckedBeat, signal: AbortSign
             model.ping = dayjs().valueOf() - startTime;
         }
     } else if (monitor.type === "kafka-producer") {
-        await checkKafkaProducer(monitor, model);
+        const { kafkaProducerCheck } = await import("@/server/monitor-types/kafka-producer");
+        // A stop during the load must not start the check.
+        signal.throwIfAborted();
+        await runType({ run: prepareCheck(kafkaProducerCheck) }, target, model, signal, context);
     } else {
         throw new CheckError("Unknown Monitor Type");
     }
 }
 
 /** These end what they do when the monitor is stopped, and then what they still write. */
-const endsItself = new Set(["http", "keyword", "json-query", "ping", "docker", "radius", "real-browser"]);
+const endsItself = new Set([
+    "http",
+    "keyword",
+    "json-query",
+    "kafka-producer",
+    "ping",
+    "docker",
+    "radius",
+    "real-browser",
+]);
 
 /**
  * `checkTarget`, but a stop of the monitor does not wait for a check that cannot be ended. That one goes on unheard until

@@ -142,7 +142,7 @@ export default {
             modal: null,
             currentPassword: "",
             processing: false,
-            uri: null,
+            uri: null as string | null,
             tokenValid: false,
             twoFAStatus: null,
             token: null,

@@ -1,6 +1,7 @@
 import { noCertificates } from "@/../test/certificates";
 import { snmpType, webSocketType } from "@/../test/socket-checks";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { grpcTarget } from "@/../test/grpc-target";
 import { asClass } from "@/../test/prepared-checks";
 import net from "node:net";
 import { parse } from "@tediousjs/connection-string";
@@ -18,17 +19,17 @@ import {
 } from "@/server/connection-error";
 import { DockerHost } from "@/server/docker";
 import { request } from "@/server/http-client";
-import { kafkaProducerAsync } from "@/server/kafka";
 import { checkHttpMonitor } from "@/server/monitor-http";
 import { GlobalpingMonitorType } from "@/server/monitor-types/globalping";
-import { GrpcKeywordMonitorType } from "@/server/monitor-types/grpc";
+import { grpcKeywordCheck } from "@/server/monitor-types/grpc";
+import { kafkaProducerCheck } from "@/server/monitor-types/kafka-producer";
 import { mongodbCheck } from "@/server/monitor-types/mongodb";
-import { MqttMonitorType } from "@/server/monitor-types/mqtt";
-import { MssqlMonitorType } from "@/server/monitor-types/mssql";
-import { MysqlMonitorType } from "@/server/monitor-types/mysql";
-import { OracleDbMonitorType } from "@/server/monitor-types/oracledb";
+import { mqttCheck } from "@/server/monitor-types/mqtt";
+import { mssqlCheck } from "@/server/monitor-types/mssql";
+import { mysqlCheck } from "@/server/monitor-types/mysql";
+import { oracledbCheck } from "@/server/monitor-types/oracledb";
 import { postgresCheck } from "@/server/monitor-types/postgres";
-import { RabbitMqMonitorType } from "@/server/monitor-types/rabbitmq";
+import { rabbitMqCheck } from "@/server/monitor-types/rabbitmq";
 import { RealBrowserMonitorType } from "@/server/monitor-types/real-browser-monitor-type";
 import { redisCheck } from "@/server/monitor-types/redis";
 import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credentials";
@@ -163,10 +164,10 @@ const defaults = {
 const databases: Array<[Checked, string, () => number, string]> = [
     [asClass(redisCheck), "redis", () => ports.redis, "failed"],
     [asClass(postgresCheck), "postgres", () => ports.postgres, "28P01"],
-    [new MysqlMonitorType(), "mysql", () => ports.mysql, "ER_ACCESS_DENIED_ERROR"],
+    [asClass(mysqlCheck), "mysql", () => ports.mysql, "ER_ACCESS_DENIED_ERROR"],
     [asClass(mongodbCheck), "mongodb", () => 1, "ECONNREFUSED"],
-    [new MssqlMonitorType(), "mssql", () => 1, "config.server"],
-    [new OracleDbMonitorType(), "oracle", () => 1, "NJS-"],
+    [asClass(mssqlCheck), "mssql", () => 1, "config.server"],
+    [asClass(oracledbCheck), "oracle", () => 1, "NJS-"],
 ];
 
 describe.each(databases)("connection string %#", (type, scheme, port, reason) => {
@@ -220,9 +221,9 @@ test.each(databases)("an address that the driver misreads is not repeated %#", a
 });
 
 test.each([
-    [new MysqlMonitorType(), "mysql://localhost:1?a@127.0.0.1:1/x", 'has an "@" after a "?"'],
+    [asClass(mysqlCheck), "mysql://localhost:1?a@127.0.0.1:1/x", 'has an "@" after a "?"'],
     [asClass(mongodbCheck), "mongodb://localhost:x=y", "mongodb://host:port/database, with user:password@"],
-    [new OracleDbMonitorType(), "localhost/x#y", "host:port/service, without a user name and password (NJS-515)"],
+    [asClass(oracledbCheck), "localhost/x#y", "host:port/service, without a user name and password (NJS-515)"],
 ])("an address that cannot be read is explained %#", async (type, databaseConnectionString, text) => {
     const settings = { ...defaults, databaseConnectionString };
     const { reason } = await outcomeOf(() => type.check(settings, {}, {}), settings);
@@ -237,14 +238,14 @@ test.each([
     ['mysql://me@127.0.0.1:1/x?ssl={"minVersion":"TLSv1.2"}', "ECONNREFUSED"],
 ])("the MySQL address %s ends with an error about: %s", async (databaseConnectionString, text) => {
     const settings = { ...defaults, databaseConnectionString };
-    const { reason } = await outcomeOf(() => new MysqlMonitorType().check(settings, {}, {}), settings);
+    const { reason } = await outcomeOf(() => asClass(mysqlCheck).check(settings, {}, {}), settings);
     expect(reason).toContain(text);
 });
 
 test.each(["&", "#", "&a=", "%"])("TLS settings with an unencoded %s are explained and not repeated", async (sign) => {
     const databaseConnectionString = `mysql://me@127.0.0.1:1/x?ssl={"passphrase":"Walrus${sign}Quokka99"`;
     const settings = { ...defaults, databaseConnectionString };
-    const { reason, printed } = await outcomeOf(() => new MysqlMonitorType().check(settings, {}, {}), settings);
+    const { reason, printed } = await outcomeOf(() => asClass(mysqlCheck).check(settings, {}, {}), settings);
     expect(reason).toContain('The "ssl" option of the connection string is not valid JSON');
     expect(reason + printed.join("")).not.toMatch(/Walrus|Quokka/);
 });
@@ -259,7 +260,7 @@ test.each([
     ['ssl={}&ssl={"passphrase":"Walrus', "ECONNREFUSED"],
 ])("an option that cannot be used is not repeated: %s", async (option, text) => {
     const settings = { ...defaults, databaseConnectionString: `mysql://me@127.0.0.1:1/x?${option}` };
-    const { reason, printed } = await outcomeOf(() => new MysqlMonitorType().check(settings, {}, {}), settings);
+    const { reason, printed } = await outcomeOf(() => asClass(mysqlCheck).check(settings, {}, {}), settings);
     expect(reason).toContain(text);
     expect(reason + printed.join("")).not.toContain("Walrus");
 });
@@ -272,7 +273,7 @@ const split = ["#", "/", "?"].flatMap((sign) => [
 test.each([
     [asClass(redisCheck), "redis"],
     [asClass(postgresCheck), "postgres"],
-    [new MysqlMonitorType(), "mysql"],
+    [asClass(mysqlCheck), "mysql"],
     [asClass(mongodbCheck), "mongodb"],
     [asClass(mongodbCheck), "mongodb+srv"],
 ])("a part of the password that the driver takes for the host is not shown %#", async (type, scheme) => {
@@ -296,12 +297,12 @@ test.each<[Checked, () => string, string]>([
     [asClass(postgresCheck), () => `postgres://me:p@/x?host=/nonexistent/a@b`, "ENOENT"],
     [asClass(redisCheck), () => `redis://me:p@127.0.0.1:${ports.redis}?note=a@b`, "WRONGPASS"],
     [asClass(redisCheck), () => `redis://me:p@127.0.0.1:${ports.redis}/0#a@b`, "WRONGPASS"],
-    [new MysqlMonitorType(), () => `mysql://me:p@127.0.0.1:${ports.mysql}/a@b`, "ER_ACCESS_DENIED_ERROR"],
+    [asClass(mysqlCheck), () => `mysql://me:p@127.0.0.1:${ports.mysql}/a@b`, "ER_ACCESS_DENIED_ERROR"],
     [asClass(mongodbCheck), () => "mongodb://me:p@127.0.0.1:1,127.0.0.1:2/a@b", "ECONNREFUSED"],
 ])("an address with an @ that the driver can read is still used %#", async (type, address, answer) => {
     const settings = { ...defaults, databaseConnectionString: address() };
-    const { failure } = await outcomeOf(() => type.check(settings, {}, {}), settings);
-    expect(Bun.inspect(failure)).toContain(answer);
+    const { failure, reason } = await outcomeOf(() => type.check(settings, {}, {}), settings);
+    expect(Bun.inspect(failure) + reason).toContain(answer);
 });
 
 test.each([
@@ -322,25 +323,25 @@ const proto = 'syntax="proto3"; service S { rpc A (Q) returns (Q); } message Q {
 const grpc = { grpcProtobuf: proto, grpcServiceName: "S", grpcMethod: "a" };
 const globalping = new GlobalpingMonitorType({}, { get: () => Promise.resolve(null) }, "test");
 const addresses: Array<[Checked, () => Settings & Record<string, string | number>, string]> = [
-    [new MqttMonitorType(), () => ({ hostname: `mqtt://me:${SECRET}@h h`, port: 1, mqttPassword: SECRET }), ""],
-    [new MqttMonitorType(), () => ({ hostname: "127.0.0.1", port: 1, mqttPassword: SECRET }), "ECONNREFUSED"],
+    [asClass(mqttCheck), () => ({ hostname: `mqtt://me:${SECRET}@h h`, port: 1, mqttPassword: SECRET }), ""],
+    [asClass(mqttCheck), () => ({ hostname: "127.0.0.1", port: 1, mqttPassword: SECRET }), "ECONNREFUSED"],
     [webSocketType(), () => ({ url: `ws://me:${SECRET}@:x/` }), "Invalid WebSocket URL"],
     [webSocketType(), () => ({ url: `h/${SECRET}` }), "Invalid WebSocket URL"],
     [webSocketType(), () => ({ url: `ws://127.0.0.1:1/?token=${SECRET}` }), "ECONNREFUSED"],
     [webSocketType(), () => ({ url: `ws://127.0.0.1:${ports.http}/?token=${SECRET}` }), "401"],
-    [new RabbitMqMonitorType(), () => ({ rabbitmqNodes: `["me:${SECRET}@h h"]`, rabbitmqPassword: SECRET }), "Node 1"],
+    [asClass(rabbitMqCheck), () => ({ rabbitmqNodes: `["me:${SECRET}@h h"]`, rabbitmqPassword: SECRET }), "Node 1"],
     [
-        new RabbitMqMonitorType(),
+        asClass(rabbitMqCheck),
         () => ({ rabbitmqNodes: `["http://me:${SECRET}@127.0.0.1:1"]`, rabbitmqPassword: SECRET }),
         "ECONNREFUSED",
     ],
     [
-        new RabbitMqMonitorType(),
+        asClass(rabbitMqCheck),
         () => ({ rabbitmqNodes: `["http://127.0.0.1:${ports.http}"]`, rabbitmqPassword: SECRET }),
         "HTTP 503",
     ],
-    [new GrpcKeywordMonitorType(), () => ({ ...grpc, grpcUrl: `me:${SECRET}@h h`, grpcBody: "{}" }), "failed (14)"],
-    [new GrpcKeywordMonitorType(), () => ({ ...grpc, grpcUrl: "127.0.0.1:1", grpcBody: `{${SECRET}` }), "JSON"],
+    [asClass(grpcKeywordCheck), () => ({ ...grpc, grpcUrl: `me:${SECRET}@h h`, grpcBody: "{}" }), "failed (14)"],
+    [asClass(grpcKeywordCheck), () => ({ ...grpc, grpcUrl: "127.0.0.1:1", grpcBody: `{${SECRET}` }), "JSON"],
     [globalping, () => ({ subtype: "http", url: `me:${SECRET}@h h`, location: "x" }), ""],
     [globalping, () => ({ subtype: "http", url: "http://x.test", headers: `{${SECRET}`, location: "x" }), "JSON"],
     [snmpType(), () => ({ hostname: "h h", radiusPassword: SECRET, snmpVersion: "2c", snmpOid: "1.3.6" }), "ENOTFOUND"],
@@ -368,7 +369,13 @@ const testDocker = async (dockerDaemon: string) => {
 };
 const testKafka = async (broker: string) => {
     const login = { mechanism: "plain", username: "me", password: SECRET };
-    await kafkaProducerAsync([broker], "t", SECRET, { timeout: 2 }, login);
+    await asClass(kafkaProducerCheck).check({
+        kafkaProducerBrokers: JSON.stringify([broker]),
+        kafkaProducerTopic: "t",
+        kafkaProducerMessage: SECRET,
+        kafkaProducerSaslOptions: JSON.stringify(login),
+        timeout: 2,
+    });
 };
 const testOAuth = async (address: string, method: string) => {
     await getOAuthClientCredentialsToken(address, "id", SECRET, "s", "a", method, 2000);
@@ -646,12 +653,21 @@ describe("our own words stay, and what a server repeats does not", () => {
     });
 
     test("a gRPC answer and a gRPC error", async () => {
-        const type = new GrpcKeywordMonitorType();
-        const settings = { ...defaults, ...grpc, grpcUrl: "127.0.0.1:1", keyword: "absent", grpcBody: body };
-        const query = spyOn(type, "grpcQuery").mockResolvedValue(body);
-        const answer = await outcomeOf(() => type.check(settings, {}, {}), settings);
-        query.mockRejectedValue(Object.assign(new Error(`3 INVALID_ARGUMENT: invalid ${SECRET}`), { code: 3 }));
-        const error = await outcomeOf(() => type.check(settings, {}, {}), settings);
+        using target = await grpcTarget("/S/A", (request, reply) => {
+            if (request.includes("fail")) {
+                reply({ code: 3, details: `invalid ${SECRET}` });
+            } else {
+                reply(null, request);
+            }
+        });
+        const type = asClass(grpcKeywordCheck);
+        const settings = { ...defaults, ...grpc, grpcUrl: `127.0.0.1:${target.port}`, keyword: "absent" };
+        const send = (text: string) => {
+            const asked = { ...settings, grpcBody: JSON.stringify({ a: text }) };
+            return outcomeOf(() => type.check(asked, {}, {}), settings);
+        };
+        const answer = await send(SECRET);
+        const error = await send("fail");
 
         expect(answer.reason).toBe("keyword [absent] is not in [[hidden]]");
         expect(error.reason).toBe("Connection failed (3)");
@@ -660,7 +676,7 @@ describe("our own words stay, and what a server repeats does not", () => {
     test("an MQTT timeout", async () => {
         const port = await listen(() => {});
         const settings = { ...defaults, timeout: 0.05, hostname: "127.0.0.1", port, mqttPassword: "message" };
-        const type = new MqttMonitorType();
+        const type = asClass(mqttCheck);
         const { reason } = await outcomeOf(() => type.check(settings, {}, {}), settings);
 
         expect(reason).toBe("Timeout, Message not received");

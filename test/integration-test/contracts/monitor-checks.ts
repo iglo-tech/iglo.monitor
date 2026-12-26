@@ -14,14 +14,16 @@ export const PENDING = 2;
 /** For a check that does not wait for its timeout: long enough on a busy machine. */
 export const PATIENT = 20;
 
-/** Adds a monitor, returns what its first check stored, and deletes it. */
-export async function checkBeat(client: Client, values: Fields) {
-    const mark = client.mark();
+async function addMonitor(client: Client, values: Fields) {
     const reply = record(await client.request("add", monitorPayload(values)));
     if (reply.ok !== true) {
         throw new Error(`The monitor was refused: ${string(reply.msg)}`);
     }
-    const id = number(reply.monitorID);
+    return number(reply.monitorID);
+}
+
+/** Returns what the first check of a monitor stored after `mark`, and deletes the monitor. */
+async function takeBeat(client: Client, id: number, mark: number) {
     const [sent] = await client.next(mark, "heartbeat", ([beat]) => record(beat).monitorID === id);
     const stored = record(await client.request("getMonitorBeats", id, 24));
     await client.request("deleteMonitor", id, false);
@@ -29,6 +31,28 @@ export async function checkBeat(client: Client, values: Fields) {
     // What a client is told is what was stored.
     expect(record(sent)).toMatchObject({ status, msg });
     return { status: number(status), msg: string(msg), ping };
+}
+
+/** Adds a monitor, returns what its first check stored, and deletes it. */
+export async function checkBeat(client: Client, values: Fields) {
+    const mark = client.mark();
+    return takeBeat(client, await addMonitor(client, values), mark);
+}
+
+/** The same for columns with what no client can store, but an old version or an import can. */
+export async function checkStored(
+    server: ContractServer,
+    client: Client,
+    values: Fields,
+    columns: Record<string, string | null>
+) {
+    const id = await addMonitor(client, { ...values, active: false });
+    for (const [column, value] of Object.entries(columns)) {
+        server.execute(`UPDATE monitor SET ${column} = ? WHERE id = ?`, value, id);
+    }
+    const mark = client.mark();
+    expect(await client.request("resumeMonitor", id)).toMatchObject({ ok: true });
+    return takeBeat(client, id, mark);
 }
 
 export async function checkOnce(client: Client, values: Fields) {
@@ -58,6 +82,11 @@ export function withoutTime(message: string) {
     return message.replaceAll(/\d+ms/g, "<time>ms");
 }
 
+/** What the engine says about code that fails is not a contract, only that the check does. */
+export function withoutInternals(message: string) {
+    return message.replace(/\S+ is not (?:an object|a function)\b[^]*$/, "<internal error>");
+}
+
 /** Fails if a secret is in the result of a check or in anything that the server has printed. */
 export function expectNoSecret(server: ContractServer, result: unknown, secrets: Array<string>) {
     const shown = `${JSON.stringify(result)}\n${server.output()}`;
@@ -70,6 +99,8 @@ export function expectNoSecret(server: ContractServer, result: unknown, secrets:
 type Handlers = {
     open?: (socket: Socket<undefined>) => void;
     data?: (socket: Socket<undefined>, data: Buffer) => void;
+    /** With it, the server only speaks TLS. */
+    tls?: { key: string; cert: string };
 };
 
 /** A TCP server on a free port. Without handlers it accepts a connection and never says anything. */
@@ -78,10 +109,11 @@ export class StandIn implements Disposable {
     readonly #open = new Set<Socket<undefined>>();
     readonly #listener: TCPSocketListener<undefined>;
 
-    constructor({ open, data }: Handlers = {}) {
+    constructor({ open, data, tls }: Handlers = {}) {
         this.#listener = Bun.listen<undefined>({
             hostname: "127.0.0.1",
             port: 0,
+            ...(tls && { tls }),
             socket: {
                 open: (socket) => {
                     this.accepted += 1;

@@ -4,7 +4,8 @@
  */
 import { describe, test, expect, beforeAll, afterAll, setDefaultTimeout } from "bun:test";
 import { MSSQLServerContainer, type StartedMSSQLServerContainer } from "@testcontainers/mssqlserver";
-import { MssqlMonitorType } from "@/server/monitor-types/mssql";
+import { asClass } from "@/../test/prepared-checks";
+import { mssqlCheck } from "@/server/monitor-types/mssql";
 import { UP, PENDING } from "@/constants";
 
 setDefaultTimeout(120_000);
@@ -37,7 +38,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
     });
 
     test("check() sets status to UP when MSSQL server is reachable", async () => {
-        const mssqlMonitor = new MssqlMonitorType();
+        const mssqlMonitor = asClass(mssqlCheck);
         const monitor = {
             databaseConnectionString: connectionString,
             conditions: "[]",
@@ -53,7 +54,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
     });
 
     test("check() rejects when MSSQL server is not reachable", async () => {
-        const mssqlMonitor = new MssqlMonitorType();
+        const mssqlMonitor = asClass(mssqlCheck);
         const monitor = {
             databaseConnectionString: "Server=localhost,15433;Database=master;User Id=Fail;Password=Fail;Encrypt=false",
             conditions: "[]",
@@ -73,7 +74,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
     });
 
     test("check() sets status to UP when custom query returns single value", async () => {
-        const mssqlMonitor = new MssqlMonitorType();
+        const mssqlMonitor = asClass(mssqlCheck);
         const monitor = {
             databaseConnectionString: connectionString,
             databaseQuery: "SELECT 42",
@@ -90,7 +91,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
     });
 
     test("check() sets status to UP when custom query result meets condition", async () => {
-        const mssqlMonitor = new MssqlMonitorType();
+        const mssqlMonitor = asClass(mssqlCheck);
         const monitor = {
             databaseConnectionString: connectionString,
             databaseQuery: "SELECT 42 AS value",
@@ -115,7 +116,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
     });
 
     test("check() rejects when custom query result does not meet condition", async () => {
-        const mssqlMonitor = new MssqlMonitorType();
+        const mssqlMonitor = asClass(mssqlCheck);
         const monitor = {
             databaseConnectionString: connectionString,
             databaseQuery: "SELECT 99 AS value",
@@ -142,7 +143,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
     });
 
     test("check() rejects when query returns no results with conditions", async () => {
-        const mssqlMonitor = new MssqlMonitorType();
+        const mssqlMonitor = asClass(mssqlCheck);
         const monitor = {
             databaseConnectionString: connectionString,
             databaseQuery: "SELECT 1 WHERE 1 = 0",
@@ -169,7 +170,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
     });
 
     test("check() rejects when query returns multiple rows with conditions", async () => {
-        const mssqlMonitor = new MssqlMonitorType();
+        const mssqlMonitor = asClass(mssqlCheck);
         const monitor = {
             databaseConnectionString: connectionString,
             databaseQuery: "SELECT 1 UNION ALL SELECT 2",
@@ -196,7 +197,7 @@ describe.skipIf(!!process.env.CI && (process.platform !== "linux" || process.arc
     });
 
     test("check() rejects when query returns multiple columns with conditions", async () => {
-        const mssqlMonitor = new MssqlMonitorType();
+        const mssqlMonitor = asClass(mssqlCheck);
         const monitor = {
             databaseConnectionString: connectionString,
             databaseQuery: "SELECT 1 AS col1, 2 AS col2",

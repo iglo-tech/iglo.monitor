@@ -1,0 +1,424 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`mqtt the text is found 1`] = `
+{
+  "msg": "Topic: shop; Message: open today",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`mqtt the text is missing 1`] = `
+{
+  "msg": "Message Mismatch - Topic: shop; Message: open today",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`mqtt a topic with a wildcard 1`] = `
+{
+  "msg": "Topic: shop; Message: open today",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`mqtt every topic of one level, with the first message 1`] = `
+{
+  "msg": "Topic: shop; Message: open today",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`mqtt bytes that are no text 1`] = `
+{
+  "msg": "Topic: bytes; Message: open�",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`mqtt a message with a password 1`] = `
+{
+  "msg": "Topic: secret; Message: [hidden]",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`mqtt a message with a password of an earlier type 1`] = `
+{
+  "msg": "Topic: secret; Message: [hidden]",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`mqtt a message with a password, without the text 1`] = `
+{
+  "msg": "Message Mismatch - Topic: secret; Message: [hidden]",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`mqtt JSON query: the value is right 1`] = `
+{
+  "msg": "Message received, expected value is found",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`mqtt JSON query: a truth value 1`] = `
+{
+  "msg": "Message received, expected value is found",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`mqtt JSON query: the value is wrong 1`] = `
+{
+  "msg": "Message received but value is not equal to expected value, value was: [12]",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`mqtt JSON query: no such value 1`] = `
+{
+  "msg": "Message received but value is not equal to expected value, value was: [undefined]",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`mqtt JSON query: an object 1`] = `
+{
+  "msg": "Message received but value is not equal to expected value, value was: [[object Object]]",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`mqtt JSON query: a query that cannot be read 1`] = `
+{
+  "msg": "Expected ")" before end of expression",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`mqtt JSON query: a message that is not JSON 1`] = `
+{
+  "msg": "JSON Parse error: Unexpected identifier "open"",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`mqtt an unknown kind of check 1`] = `
+{
+  "msg": "Unknown MQTT Check Type",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`mqtt condition on the message 1`] = `
+{
+  "msg": "Topic: shop; Message: open today",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`mqtt condition on the topic 1`] = `
+{
+  "msg": "Topic: shop; Message: open today",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`mqtt condition that is not met 1`] = `
+{
+  "msg": "Conditions not met - Topic: shop; Message: open today",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`mqtt condition on a JSON value 1`] = `
+{
+  "msg": "Topic: json; Message: {"state":{"open":true,"visitors":12}}",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`mqtt condition on a JSON value that is not met 1`] = `
+{
+  "msg": "Conditions not met - Topic: json; Message: {"state":{"open":true,"visitors":12}}",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`mqtt condition on the value of a message that is not JSON 1`] = `
+{
+  "msg": "Topic: shop; Message: open today",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`mqtt condition with a password in the message 1`] = `
+{
+  "msg": "Topic: secret; Message: [hidden]",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`mqtt a scheme in the host 1`] = `
+{
+  "msg": "Topic: shop; Message: open today",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`mqtt a web address as the host 1`] = `
+{
+  "msg": "Topic: shop; Message: open today",
+  "ping": true,
+  "status": 1,
+}
+`;
+
+exports[`mqtt TLS with a server that has none 1`] = `
+{
+  "msg": "Client network socket disconnected before secure TLS connection was established",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`mqtt no topic 1`] = `
+{
+  "msg": "Timeout, Message not received",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`mqtt a topic that MQTT does not allow 1`] = `
+{
+  "msg": "Timeout, Message not received",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`mqtt no stored text 1`] = `
+{
+  "msg": "Message Mismatch - Topic: shop; Message: open today",
+  "status": 0,
+}
+`;
+
+exports[`mqtt no stored topic 1`] = `
+{
+  "msg": "Cannot subscribe topic",
+  "status": 0,
+}
+`;
+
+exports[`mqtt no stored kind of check 1`] = `
+{
+  "msg": "Topic: shop; Message: open today",
+  "status": 1,
+}
+`;
+
+exports[`mqtt no stored JSON query 1`] = `
+{
+  "msg": "<internal error>",
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer a topic that is not there 1`] = `
+{
+  "msg": "Error sending message: This server does not host this topic-partition",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer a message that is refused 1`] = `
+{
+  "msg": "Error sending message: The request included a message larger than the max message size the server will accept",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer a login that has no user 1`] = `
+{
+  "msg": "Error in producer connection: SASL Plain: Invalid username or password",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer a kind of login that nobody knows 1`] = `
+{
+  "msg": "Error in producer connection: SASL OTHER mechanism is not supported by the server",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer TLS with a broker that has none 1`] = `
+{
+  "msg": "Error in producer connection: Connection timeout",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer one of the brokers is enough, and there has to be one: none 1`] = `
+{
+  "msg": "Error in producer connection: Failed to connect: brokers array is empty",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer a broker that does not answer the request "versions" is down in time 1`] = `
+{
+  "msg": "Error in producer connection: Request ApiVersions(key: 18, version: 2) timed out",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer a broker that does not answer the request "metadata" is down in time 1`] = `
+{
+  "msg": "Error sending message: Request Metadata(key: 3, version: 0) timed out",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer a broker that does not answer the request "produce" is down in time 1`] = `
+{
+  "msg": "Error sending message: Request Produce(key: 0, version: 0) timed out",
+  "ping": false,
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer no stored message 1`] = `
+{
+  "msg": "Error sending message: Invalid message without value for topic "shop": {}",
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer no stored topic 1`] = `
+{
+  "msg": "Error sending message: Invalid topic",
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer no stored login 1`] = `
+{
+  "msg": "JSON Parse error: Unexpected identifier",
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer no stored brokers 1`] = `
+{
+  "msg": "JSON Parse error: Unexpected identifier",
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer no stored text in the settings 1`] = `
+{
+  "msg": "JSON Parse error: Unexpected EOF",
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer a login that the broker refuses, with the password in its answer 1`] = `
+{
+  "msg": "Error in producer connection: Connection to monitored.test failed",
+  "ping": null,
+  "status": 0,
+}
+`;
+
+exports[`mqtt no stored text, and a message that says null 1`] = `
+{
+  "msg": "Message Mismatch - Topic: null; Message: null",
+  "status": 0,
+}
+`;
+
+exports[`mqtt no stored text, and a message that says undefined 1`] = `
+{
+  "msg": "Topic: words; Message: null undefined",
+  "status": 1,
+}
+`;
+
+exports[`mqtt no stored value, and the JSON query finds none 1`] = `
+{
+  "msg": "Message received, expected value is found",
+  "status": 1,
+}
+`;
+
+exports[`mqtt no stored value, and the JSON query finds one 1`] = `
+{
+  "msg": "Message received but value is not equal to expected value, value was: [true]",
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer no stored kind of login 1`] = `
+{
+  "msg": "Error in producer connection: <internal error>",
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer no stored login, but null 1`] = `
+{
+  "msg": "The Kafka login is null",
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer no stored brokers, but null 1`] = `
+{
+  "msg": "Error in producer connection: Failed to connect: brokers should not be null",
+  "status": 0,
+}
+`;
+
+exports[`kafka-producer no stored brokers, but a number 1`] = `
+{
+  "msg": "Error in producer connection: Failed to connect: broker at index 0 is invalid "number"",
+  "status": 0,
+}
+`;

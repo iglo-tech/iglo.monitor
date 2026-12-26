@@ -13,13 +13,13 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import snmp from "net-snmp";
-import { GrpcKeywordMonitorType } from "@/server/monitor-types/grpc";
+import { grpcKeywordCheck } from "@/server/monitor-types/grpc";
 import { mongodbCheck } from "@/server/monitor-types/mongodb";
-import { MqttMonitorType } from "@/server/monitor-types/mqtt";
-import { MysqlMonitorType } from "@/server/monitor-types/mysql";
+import { mqttCheck } from "@/server/monitor-types/mqtt";
+import { mysqlCheck } from "@/server/monitor-types/mysql";
 import { postgresCheck } from "@/server/monitor-types/postgres";
 import { redisCheck } from "@/server/monitor-types/redis";
-import { SMTPMonitorType } from "@/server/monitor-types/smtp";
+import { smtpCheck } from "@/server/monitor-types/smtp";
 import { runCommand } from "@/server/process-helper";
 
 beforeAll(async () => {
@@ -449,12 +449,13 @@ describe("monitor provider timeout cleanup", () => {
             grpcBody: JSON.stringify({ message: "test" }),
             keyword: "SUCCESS",
             grpcEnableTls: false,
-            isInvertKeyword: () => false,
         });
         // The timeout also covers connecting, so its clock stands still until the request has arrived.
         jest.useFakeTimers();
         try {
-            const result = new GrpcKeywordMonitorType().check(monitor, {}).catch((error) => error);
+            const result = asClass(grpcKeywordCheck)
+                .check(monitor, {})
+                .catch((error) => error);
             await requestOf(result, fixture);
 
             const stopping = result;
@@ -540,7 +541,7 @@ describe("monitor provider timeout cleanup", () => {
             databaseQuery: "SELECT 1",
         });
         try {
-            await expectProviderStop(monitor, () => new MysqlMonitorType().check(monitor, {}), fixture);
+            await expectProviderStop(monitor, () => asClass(mysqlCheck).check(monitor, {}), fixture);
         } finally {
             await fixture.close();
         }
@@ -569,7 +570,7 @@ describe("monitor provider timeout cleanup", () => {
             smtpSecurity: "nostarttls",
         });
         try {
-            await expectProviderStop(monitor, () => new SMTPMonitorType().check(monitor, {}), fixture);
+            await expectProviderStop(monitor, () => asClass(smtpCheck).check(monitor, {}), fixture);
         } finally {
             await fixture.close();
         }
@@ -585,7 +586,7 @@ describe("monitor provider timeout cleanup", () => {
             mqttSuccessMessage: "ok",
         });
         try {
-            await expectProviderStop(monitor, () => new MqttMonitorType().check(monitor, {}), fixture);
+            await expectProviderStop(monitor, () => asClass(mqttCheck).check(monitor, {}), fixture);
         } finally {
             await fixture.close();
         }
