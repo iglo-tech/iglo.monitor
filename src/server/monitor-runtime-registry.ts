@@ -1,6 +1,7 @@
 "use strict";
 
-import type { CheckedBeat, CheckedMonitor } from "@/server/monitor-check";
+import type { CheckedBeat } from "@/server/checked-beat";
+import type { CheckedMonitor } from "@/server/monitor-check";
 import type { SQLiteStore } from "@/server/sqlite-store";
 import type { Settings } from "@/server/settings";
 import type { IgloMonitorServer } from "@/server/iglo-monitor-server";

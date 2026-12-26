@@ -80,3 +80,6 @@ src/server/monitor-types/pending.ts
 src/server/monitor-types/dns.ts
 src/server/monitor-types/snmp.ts
 src/server/monitor-types/radius.ts
+src/server/checked-beat.ts
+src/server/push-check.ts
+src/server/monitor-types/docker.ts
