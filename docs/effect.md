@@ -58,9 +58,10 @@ Importing `{ Effect } from "effect"` loads every module, which costs memory and 
   contain them. The rescue commands in `scripts/admin/` build the same layer in a runtime of their own.
 - **Promise code calling Effect:** pass it the `AppRuntime` and call
   `runtime.runPromise(DataRetention.use((retention) => retention.clearOldData))`. Do this only at the edge that is not
-  rewritten yet. `Effect.runPromise`, `runSync` and `runFork` appear only in tests,
-  except for the transaction in `services/sqlite.ts`. A service that many old modules use may keep its class as a thin
-  Promise wrapper, as [`settings.ts`](../src/server/settings.ts) does, until they are rewritten.
+  rewritten yet. `Effect.runPromise`, `runSync` and `runFork` appear only in tests. The exceptions are the transaction in
+  `services/sqlite.ts`, `makeRecordError` in `services/error-log.ts` and, until #113 is done, `monitor-http.ts`. A
+  service that many old modules use may keep its class as a thin Promise wrapper, as
+  [`settings.ts`](../src/server/settings.ts) does, until they are rewritten.
 - **Effect calling Promise code:** wrap the old instance in a service with a `layerFrom...` constructor that turns
   rejections into a tagged error, as [`services/sqlite.ts`](../src/server/services/sqlite.ts) does. Expose only the
   methods you need. The rewrite of that module replaces the layer; its users do not change.
@@ -197,8 +198,8 @@ A repository is the service that owns the SQL of one table, or of a table with i
 - **Ask for `RETURNING 1 AS found`, not for the ID,** if the method only needs to know that there was a row. `findsRow` in
   `stored-table.ts` does that. The ID of an imported row can be too large for JavaScript. One statement that checks the
   account and writes is better than a read before the write.
-- **Input:** the fields of a client are `unknown` until #114 decodes them in the handler. SQLite refuses what it cannot
-  store.
+- **Input:** the handler checks the shape of the message and its IDs, but the fields of a form arrive here as `unknown`.
+  SQLite refuses what it cannot store.
 
 **Taking part in the transaction of a caller** needs no code. A method called inside `sqlite.transaction` uses that
 transaction, because the fiber carries it:
@@ -226,9 +227,8 @@ For that to work, a repository keeps these rules:
   catches it inside, the transaction goes on and commits the rest.
 - **A value read before the transaction may be old.** Read again inside what the decision depends on.
 
-Socket handlers that are not rewritten yet get the runtime and call `runtime.runPromise(DockerHostRepository.use(...))`. The error
-that rejects has the message that the client gets. The checks of the monitors cannot reach the services before #113 and
-read these tables with SQL of their own, also with named columns.
+Promise code gets the runtime and calls `runtime.runPromise(DockerHostRepository.use(...))`. The error that rejects has the
+message that the client gets. The checks of the monitors read these tables with SQL of their own, also with named columns.
 
 ### Why not `effect/sql`
 
@@ -239,7 +239,7 @@ We keep our own small service, for these reasons (`effect` 4.2.1):
 - Its transactions allow waiting. With one connection, a call that does not go through the fiber's transaction then waits
   for itself.
 
-Reconsider it when no module uses the Promise store directly (#112, #113, #114).
+Reconsider it when no module uses the Promise store directly (#113, #118).
 
 ## Resources and shutdown
 
@@ -291,14 +291,14 @@ secret in `Redacted`, and take the service as a dependency. Modules that are not
 
 These reads stay outside:
 
-| Read                                                   | Reason                                                                                                       |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `NODE_ENV` in `runtime-flags.ts`                       | The build replaces the literal. `Config` would let the environment open the `/_e2e` routes of the executable |
-| The defaults set in `runtime-flags.ts`                 | Child processes inherit them                                                                                 |
-| `process-helper.ts`                                    | Passes the environment on to child processes                                                                 |
-| `logger.ts`                                            | It prints before the services exist. It reads the environment once, when it loads                            |
-| The proxies in `http-client.ts`                        | An error hides their logins. `fetch` of Bun reads `http_proxy` and `https_proxy` itself                      |
-| Windows browser paths, the test hooks of `tls-cert.ts` | Until the rewrite of these modules (#113)                                                                    |
+| Read                                                    | Reason                                                                                                       |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `NODE_ENV` in `runtime-flags.ts` and `server.ts`        | The build replaces the literal. `Config` would let the environment open the `/_e2e` routes of the executable |
+| The defaults set in `runtime-flags.ts`                  | Child processes inherit them                                                                                 |
+| `process-helper.ts`, `command.ts`, `apprise-program.ts` | They pass the environment on to child processes                                                              |
+| `logger.ts`                                             | It prints before the services exist. It reads the environment once, when it loads                            |
+| The proxies in `http-client.ts`                         | An error hides their logins. `fetch` of Bun reads `http_proxy` and `https_proxy` itself                      |
+| Windows browser paths, the test hooks of `tls-cert.ts`  | Until the rewrite of these modules (#113, #118)                                                              |
 
 Embedded files have two owners, and the generated entry registers their paths. [`DatabaseTemplate`](../src/server/services/database-template.ts) provides the template
 of `kuma.db`. [`FrontendFiles`](../src/server/services/frontend-files.ts) provides the files of the frontend. A source
@@ -339,7 +339,7 @@ The handlers of unexpected errors use `makeRecordError`: it never fails and also
   [`DatabaseMaintenance`](../src/server/database-maintenance.ts): `maintain` waits for the work that has started and holds
   back new work, and `run` wraps ordinary work such as a request or a heartbeat write. Do not call either inside the
   other or inside itself: `maintain` would wait for the work around it forever. Keep `run` interruptible while it waits.
-  Promise code uses the same gate through `DatabaseMaintenanceCoordinator`, until #112, #114 and #116.
+  Promise code uses the same gate through `DatabaseMaintenanceCoordinator`, until #118.
 
 ## Notification providers
 
@@ -393,16 +393,16 @@ A library without a signal goes on until the process ends, but nobody waits for 
 
 These need a decision in a PR that changes this list:
 
-| Module                                                                   | Reason                                                                                                         |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| Package roots (`effect`, `@effect/platform-bun`)                         | Load everything, see Imports                                                                                   |
-| `effect/ui`, `effect/reactivity`                                         | The frontend is Vue                                                                                            |
-| `effect/cluster`, `effect/workflow`, `effect/workers`, `effect/eventlog` | One process, one SQLite database                                                                               |
-| `effect/rpc`, `effect/http-api`, `effect/graphql`                        | MCP is the machine interface, and wire formats are fixed                                                       |
-| `effect/ai`, `effect/chat`, `effect/cli`, `effect/devtools`              | No use in the product                                                                                          |
-| `effect/persistence`                                                     | Durable state lives in our own tables                                                                          |
-| `effect/sql`                                                             | [Our own service](#why-not-effectsql) owns the connection                                                      |
-| `effect/http`                                                            | #116 decides about routes. Notifications use `OutgoingHttp`, a thin service on the HTTP client of the monitors |
+| Module                                                                   | Reason                                                                                                                                          |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Package roots (`effect`, `@effect/platform-bun`)                         | Load everything, see Imports                                                                                                                    |
+| `effect/ui`, `effect/reactivity`                                         | The frontend is Vue                                                                                                                             |
+| `effect/cluster`, `effect/workflow`, `effect/workers`, `effect/eventlog` | One process, one SQLite database                                                                                                                |
+| `effect/rpc`, `effect/http-api`, `effect/graphql`                        | MCP is the machine interface, and wire formats are fixed                                                                                        |
+| `effect/ai`, `effect/chat`, `effect/cli`, `effect/devtools`              | No use in the product                                                                                                                           |
+| `effect/persistence`                                                     | Durable state lives in our own tables                                                                                                           |
+| `effect/sql`                                                             | [Our own service](#why-not-effectsql) owns the connection                                                                                       |
+| `effect/http`                                                            | The HTTP server of Bun and our own routers answer requests. Notifications use `OutgoingHttp`, a thin service on the HTTP client of the monitors |
 
 ## Checks
 
