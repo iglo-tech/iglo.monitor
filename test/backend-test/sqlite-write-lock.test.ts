@@ -13,7 +13,6 @@ import { MaintenanceRepository } from "@/server/repositories/maintenances";
 import { MonitorRepository } from "@/server/repositories/monitors";
 import { Heartbeats } from "@/server/services/heartbeats";
 import { Sqlite } from "@/server/services/sqlite";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 const REFUSED = "Another program is using the database. Try again.";
@@ -32,7 +31,6 @@ beforeEach(async () => {
     file = path.join(directory, "kuma.db");
     beforeBegin = () => {};
     store = new SQLiteStore({
-        modelMapping: SQLITE_MODEL_MAPPING,
         databaseFactory(sqlitePath, options) {
             const db = new Database(sqlitePath, options);
             return {
@@ -107,20 +105,10 @@ test("saving a monitor waits while another process holds the write lock", async 
 });
 
 test("nothing can write between the read and the write of a transaction", async () => {
-    const transaction = await store.begin();
-    try {
-        await transaction.getCell("SELECT 1 FROM monitor WHERE id = 2");
-        expect(rename).toThrow("database is locked");
-        await transaction.exec("UPDATE monitor SET parent = 2 WHERE id = 1");
-        await transaction.commit();
-    } finally {
-        await transaction.rollback();
-    }
-
     await store.transact((synchronous) => {
         synchronous.getAll("SELECT 1 FROM monitor WHERE id = 2");
         expect(rename).toThrow("database is locked");
-        synchronous.exec("UPDATE monitor SET interval = 90 WHERE id = 1");
+        synchronous.exec("UPDATE monitor SET parent = 2, interval = 90 WHERE id = 1");
         return { commit: true, result: null };
     });
 
@@ -138,16 +126,14 @@ test("a transaction that is refused changes nothing and does not hold up later w
 
     const results = await Promise.allSettled([
         moveIntoGroup(),
-        store.begin().then((transaction) => transaction.rollback()),
         store.transact(() => {
             bodyRan = true;
             return { commit: true, result: null };
         }),
-        store.count("monitor"),
+        store.getCell("SELECT COUNT(*) FROM monitor"),
     ]);
 
     expect(results).toEqual([
-        { status: "rejected", reason: expect.objectContaining({ message: REFUSED }) },
         { status: "rejected", reason: expect.objectContaining({ message: REFUSED }) },
         { status: "rejected", reason: expect.objectContaining({ message: REFUSED }) },
         { status: "fulfilled", value: 2 },

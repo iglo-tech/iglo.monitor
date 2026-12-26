@@ -20,7 +20,7 @@ let runtime: ReturnType<typeof makeRepositories>;
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-monitor-repository-"));
-    store = new SQLiteStore({ modelMapping: {} });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),

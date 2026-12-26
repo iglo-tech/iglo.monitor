@@ -10,7 +10,6 @@ import { DataRetention } from "@/server/jobs/clear-old-data";
 import { Heartbeats } from "@/server/services/heartbeats";
 import { SettingsStore } from "@/server/services/settings-store";
 import { Sqlite } from "@/server/services/sqlite";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 type KeepPeriod = Schema.Json | undefined;
@@ -28,7 +27,7 @@ const daysAgo = (days: number) =>
 const testStore = Effect.acquireRelease(
     Effect.promise(async () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-retention-"));
-        const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        const store = new SQLiteStore();
         await store.connect({
             sqlitePath: path.join(directory, "kuma.db"),
             templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -61,26 +60,27 @@ const runJob = (options: { keepPeriod: KeepPeriod; important?: boolean; oldRows?
         let resets = 0;
 
         yield* Effect.promise(async () => {
-            const transaction = await store.begin();
-            for (let row = 0; row < (options.oldRows ?? 0); row++) {
-                await transaction.exec("INSERT INTO heartbeat (monitor_id, status, msg, time) VALUES (2, 1, ?, ?)", [
-                    String(row + 2),
-                    daysAgo(row + 2),
-                ]);
-            }
-            for (const age of AGES) {
-                for (let copy = 0; copy < (age === 0 ? 100 : 1); copy++) {
-                    await transaction.exec(
-                        "INSERT INTO heartbeat (monitor_id, status, msg, time, important) VALUES (1, 1, ?, ?, ?)",
-                        [String(age), daysAgo(age), options.important ?? true]
+            await store.transact((transaction) => {
+                for (let row = 0; row < (options.oldRows ?? 0); row++) {
+                    transaction.exec("INSERT INTO heartbeat (monitor_id, status, msg, time) VALUES (2, 1, ?, ?)", [
+                        String(row + 2),
+                        daysAgo(row + 2),
+                    ]);
+                }
+                for (const age of AGES) {
+                    for (let copy = 0; copy < (age === 0 ? 100 : 1); copy++) {
+                        transaction.exec(
+                            "INSERT INTO heartbeat (monitor_id, status, msg, time, important) VALUES (1, 1, ?, ?, ?)",
+                            [String(age), daysAgo(age), options.important ?? true]
+                        );
+                    }
+                    transaction.exec(
+                        "INSERT INTO stat_daily (monitor_id, timestamp, ping, up, down) VALUES (1, ?, 1, 1, 0)",
+                        [NOW / 1000 - age * DAY_SECONDS]
                     );
                 }
-                await transaction.exec(
-                    "INSERT INTO stat_daily (monitor_id, timestamp, ping, up, down) VALUES (1, ?, 1, 1, 0)",
-                    [NOW / 1000 - age * DAY_SECONDS]
-                );
-            }
-            await transaction.commit();
+                return { commit: true, result: null };
+            });
         });
 
         const heartbeatAges = async (monitorId: number) => {
@@ -94,7 +94,7 @@ const runJob = (options: { keepPeriod: KeepPeriod; important?: boolean; oldRows?
         const sqlite = Sqlite.layerFromStore({
             exec: (sql, params) => failing(sql) ?? store.exec(sql, params),
             getAll: (sql, params) => failing(sql) ?? store.getAll(sql, params),
-            transact: (body, signal) => store.transact(body, signal),
+            transact: (body, mode) => store.transact(body, mode),
         });
         const services = Layer.mergeAll(
             sqlite,

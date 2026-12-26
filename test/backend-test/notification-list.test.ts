@@ -7,11 +7,10 @@ import { toNotificationInput } from "@/server/notification";
 import { NotificationRepository } from "@/server/repositories/notifications";
 import { makeRepositories } from "@/../test/repositories";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 
 test("the notification list payload carries the stored default flag", async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-notification-list-"));
-    const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    const store = new SQLiteStore();
 
     const repositories = makeRepositories(store);
 
