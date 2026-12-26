@@ -12,7 +12,7 @@ const openStore = async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-column-metadata-"));
     const sqlitePath = path.join(directory, "kuma.db");
     new Database(sqlitePath).run("CREATE TABLE tag (id INTEGER PRIMARY KEY, name TEXT, color TEXT)");
-    const store = new SQLiteStore({ modelMapping: {} });
+    const store = new SQLiteStore();
     onTestFinished(async () => {
         await store.close();
         fs.rmSync(directory, { recursive: true, force: true });

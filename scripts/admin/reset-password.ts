@@ -1,5 +1,4 @@
 import { SQLiteStore } from "@/server/sqlite-store";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import readline from "readline";
 
 import passwordHash from "@/server/password-hash";
@@ -44,7 +43,7 @@ const rl = readline.createInterface({
 });
 
 const main = async () => {
-    const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    const store = new SQLiteStore();
     const database = makeDatabaseRuntime(args, store);
     if ("dry-run" in args) {
         console.log("Dry run mode, no changes will be made.");

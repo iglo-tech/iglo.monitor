@@ -22,6 +22,7 @@ const helpers = new Set([
     "test/backend-test/socket-handler-harness.ts",
     "test/e2e/tag-helpers.ts",
     "test/e2e/util-test.ts",
+    "test/held-store.ts",
     "test/integration-test/auth-security/harness.ts",
     "test/integration-test/contracts/monitor-checks.ts",
     "test/integration-test/contracts/provider-recording.ts",

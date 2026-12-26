@@ -5,7 +5,6 @@ import { sync as rimrafSync } from "rimraf";
 import * as Effect from "effect/Effect";
 import { DatabaseTemplate } from "@/server/services/database-template";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 
 class TestDB {
     dataDir: string;
@@ -15,7 +14,7 @@ class TestDB {
     // never share a database, and scripts/verify points TMPDIR at a tmpfs.
     constructor(dir = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-testdb-"))) {
         this.dataDir = dir;
-        this.store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+        this.store = new SQLiteStore();
     }
 
     async create() {

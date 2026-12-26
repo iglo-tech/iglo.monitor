@@ -36,7 +36,7 @@ const settings = () => store.getAll("SELECT key, value, type FROM setting ORDER 
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-accounts-"));
-    store = new SQLiteStore({ modelMapping: {} });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -220,7 +220,7 @@ test("a database without the table has no account, and a write to it fails", asy
 });
 
 test("two servers that find no secret at their start use the same one", async () => {
-    const otherStore = new SQLiteStore({ modelMapping: {} });
+    const otherStore = new SQLiteStore();
     await otherStore.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),

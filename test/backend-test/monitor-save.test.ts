@@ -131,9 +131,9 @@ test.each(requests)("%s stores nothing if a notification cannot be linked", asyn
 
 test.each(requests)("%s stores nothing if a notification is deleted after the check", async (event, monitor) => {
     const { store } = handlers;
-    const transact = spyOn(store, "transact").mockImplementationOnce(async (body, signal) => {
+    const transact = spyOn(store, "transact").mockImplementationOnce(async (body, mode) => {
         await store.exec("DELETE FROM notification WHERE id = ?", [chosen]);
-        return await store.transact(body, signal);
+        return await store.transact(body, mode);
     });
     await expectNothingChanged(event, monitor, "notificationNotFound", { msgi18n: true });
     transact.mockRestore();
@@ -145,9 +145,9 @@ test.each(requests)("%s judges the Docker host as it is when the monitor is stor
         `INSERT INTO docker_host (id, user_id, name, docker_type, docker_daemon)
          VALUES (1, ${admin.id}, 'd', 'tcp', 'https://127.0.0.1:9')`
     );
-    const transact = spyOn(store, "transact").mockImplementationOnce(async (body, signal) => {
+    const transact = spyOn(store, "transact").mockImplementationOnce(async (body, mode) => {
         await store.exec("UPDATE docker_host SET docker_daemon = 'http://127.0.0.1:9'");
-        return await store.transact(body, signal);
+        return await store.transact(body, mode);
     });
     const docker = { ...monitor, type: "docker", docker_host: 1, docker_container: "web", ignoreTls: true };
     expect(await client.request(event, docker)).toMatchObject({ ok: true });
