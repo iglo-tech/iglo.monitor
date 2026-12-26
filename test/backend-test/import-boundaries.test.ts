@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 const lazyMonitorInputs = [
     "src/server/ping.ts",
     "src/server/radius.ts",
-    "src/server/kafka.ts",
+    "src/server/monitor-types/kafka-producer.ts",
     "src/server/json-query.ts",
     "src/server/tls-cert.ts",
 ];
