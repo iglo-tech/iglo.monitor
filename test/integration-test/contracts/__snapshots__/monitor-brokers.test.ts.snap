@@ -200,14 +200,6 @@ exports[`mqtt a web address as the host 1`] = `
 }
 `;
 
-exports[`mqtt TLS with a server that has none 1`] = `
-{
-  "msg": "Client network socket disconnected before secure TLS connection was established",
-  "ping": false,
-  "status": 0,
-}
-`;
-
 exports[`mqtt no topic 1`] = `
 {
   "msg": "Timeout, Message not received",
