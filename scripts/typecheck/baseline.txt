@@ -139,7 +139,6 @@ src/server/http-utils.ts	0	nocheck
 src/server/iglo-monitor-server.ts	0	nocheck
 src/server/jobs/incremental-vacuum.ts	0	nocheck
 src/server/kafka.ts	0	nocheck
-src/server/monitor-types/dns.ts	0	nocheck
 src/server/monitor-types/gamedig.ts	0	nocheck
 src/server/monitor-types/globalping.ts	0	nocheck
 src/server/monitor-types/grpc.ts	0	nocheck
@@ -154,7 +153,6 @@ src/server/monitor-types/rabbitmq.ts	0	nocheck
 src/server/monitor-types/real-browser-monitor-type.ts	0	nocheck
 src/server/monitor-types/redis.ts	0	nocheck
 src/server/monitor-types/smtp.ts	0	nocheck
-src/server/monitor-types/snmp.ts	0	nocheck
 src/server/monitor-types/steam.ts	0	nocheck
 src/server/oauth-client-credentials.ts	11
 src/server/process-helper.ts	0	nocheck

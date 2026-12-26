@@ -182,18 +182,18 @@ describe("explicit composition root", () => {
         expect(JSON.stringify(second.emissions)).toContain("second-maintenance");
         expect(JSON.stringify(second.emissions)).not.toContain("first-");
 
-        const [firstDns, secondDns, firstSmtp, secondSmtp] = await Promise.all([
-            first.server.getMonitorType("dns"),
-            second.server.getMonitorType("dns"),
+        const [firstGlobalping, secondGlobalping, firstSmtp, secondSmtp] = await Promise.all([
+            first.server.getMonitorType("globalping"),
+            second.server.getMonitorType("globalping"),
             first.server.notificationProviderRegistry.get("smtp"),
             second.server.notificationProviderRegistry.get("smtp"),
         ]);
-        expect(firstDns).not.toBe(secondDns);
-        expect(firstDns.store).toBe(first.store);
-        expect(secondDns.store).toBe(second.store);
+        expect(firstGlobalping).not.toBe(secondGlobalping);
+        expect(firstGlobalping.store).toBe(first.store);
+        expect(secondGlobalping.store).toBe(second.store);
         expect(firstSmtp).not.toBe(secondSmtp);
-        expect(first.server.monitorRuntimeRegistry.getLoadedTypes()).toEqual(["dns"]);
-        expect(second.server.monitorRuntimeRegistry.getLoadedTypes()).toEqual(["dns"]);
+        expect(first.server.monitorRuntimeRegistry.getLoadedTypes()).toEqual(["globalping"]);
+        expect(second.server.monitorRuntimeRegistry.getLoadedTypes()).toEqual(["globalping"]);
         expect(first.server.notificationProviderRegistry.getLoadedProviders()).toEqual(["smtp"]);
         expect(second.server.notificationProviderRegistry.getLoadedProviders()).toEqual(["smtp"]);
 
