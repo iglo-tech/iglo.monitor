@@ -98,8 +98,8 @@ function afterWrite(method: "exec" | "transact", action: () => Promise<object>) 
             await action();
         });
     }
-    return spyOn(store, "transact").mockImplementationOnce(async (body, signal) => {
-        const result = await store.transact(body, signal);
+    return spyOn(store, "transact").mockImplementationOnce(async (body, mode) => {
+        const result = await store.transact(body, mode);
         await action();
         return result;
     });

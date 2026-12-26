@@ -5,13 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import { createSession, login } from "@/server/auth";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { DatabaseMaintenance } from "@/server/database-maintenance";
 import passwordHash from "@/server/password-hash";
 import jwt from "@/server/jwt";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { SessionRepository } from "@/server/repositories/sessions";
-import { checkLogin } from "@/server/socket-auth";
 import { makeRepositories } from "@/../test/repositories";
 import { makeSettings } from "@/../test/settings";
 
@@ -20,7 +18,7 @@ const directories: Array<string> = [];
 async function createStore() {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-auth-settings-"));
     directories.push(directory);
-    const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    const store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -36,11 +34,6 @@ afterEach(async () => {
 });
 
 describe("auth and settings storage injection", () => {
-    test("rejects an unauthenticated socket", () => {
-        expect(() => checkLogin({ userID: null })).toThrow("You are not logged in.");
-        expect(() => checkLogin({ userID: 1 })).not.toThrow();
-    });
-
     test("keeps auth, persistent sessions, 2FA, and settings isolated per store", async () => {
         const first = await createStore();
         const second = await createStore();

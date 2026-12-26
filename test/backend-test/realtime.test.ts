@@ -12,7 +12,6 @@ import { ListenerError } from "@/server/bun-websocket-server";
 import type { Connection } from "@/server/bun-websocket-server";
 import { layerLoggingWith } from "@/server/services/logging";
 import { NoArguments, RequestRefused } from "@/server/socket-session";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 const FAILED = "The server could not process the request. See the server log for details.";
@@ -23,7 +22,7 @@ const disposals: Array<() => Promise<void>> = [];
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-realtime-"));
-    store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),

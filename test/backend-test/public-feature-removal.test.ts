@@ -10,8 +10,8 @@ import {
     upgrade001UpstreamBaselineData,
 } from "@/db/schema/upgrades/001-upstream-baseline";
 import { LATEST_SCHEMA_VERSION, SCHEMA_VERSION_KEY } from "@/server/db-migrations";
+import type { StoredRow } from "@/server/sqlite-store";
 import { Sqlite } from "@/server/services/sqlite";
-import type { ModelRow } from "@/server/sqlite-model-hydration";
 import { hasColumn, hasTable } from "./starting-schemas";
 import { connectRealtime, ctx, registerCleanup, startApp, stopApp } from "../integration-test/auth-security/harness";
 
@@ -61,7 +61,7 @@ async function applyBaselineOnly(db: Database) {
             db.query(sql).run(...(params as SQLQueryBindings[]));
         },
         getAll: (sql: string, params: Array<unknown> = []) =>
-            db.query<ModelRow, SQLQueryBindings[]>(sql).all(...(params as SQLQueryBindings[])),
+            db.query<StoredRow, SQLQueryBindings[]>(sql).all(...(params as SQLQueryBindings[])),
     };
     const sqlite = Sqlite.layerFromStore({
         exec: async (sql, params) => statements.exec(sql, params),
