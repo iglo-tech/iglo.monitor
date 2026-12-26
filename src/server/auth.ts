@@ -1,4 +1,6 @@
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { shake256, SHAKE256_LENGTH } from "@/server/hash";
 import jwt from "@/server/jwt";
@@ -169,6 +171,20 @@ export const createSession = (user: Pick<Account, "id" | "username" | "password"
         SessionRepository.use((sessions) => sessions.start(user.id)),
         (id) => ({ id, token: signToken(user, id, jwtSecret) })
     );
+
+const decodeSessionID = Schema.decodeUnknownOption(Schema.Struct({ sid: Schema.NonEmptyString }));
+
+/**
+ * The ID of the session in a login token that this server signed, without a look at the database: the session can have
+ * ended. The server signs other things with the same secret, but nothing else that has a session.
+ */
+export function sessionOfToken(token: unknown, jwtSecret: string | null) {
+    if (typeof token !== "string" || jwtSecret === null) {
+        return undefined;
+    }
+    const payload = Result.getSuccess(jwt.verify(token, jwtSecret));
+    return Option.getOrUndefined(Option.flatMap(payload, decodeSessionID))?.sid;
+}
 
 /** Finds the session of a token. There is no account in the result if it is disabled or deleted. */
 export const findSession = Effect.fn("findSession")(function* (token: unknown, jwtSecret: string | null) {

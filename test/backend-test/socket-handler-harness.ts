@@ -150,6 +150,7 @@ export async function createSocketHandlers() {
                 ws.readyState = WebSocket.CLOSED;
                 realtime.remove(ws);
             },
+            terminate: () => ws.close(),
         };
         await connections.open(ws);
         const { socket } = ws.data;

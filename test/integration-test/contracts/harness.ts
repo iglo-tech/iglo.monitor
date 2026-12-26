@@ -195,13 +195,28 @@ export class Client {
         }
     }
 
-    sendRaw(text: string) {
+    sendRaw(text: string | Buffer<ArrayBuffer>) {
         this.#socket.send(text);
+    }
+
+    /** Sends a message over 64 KiB in pieces, as the page does. */
+    #send(text: string) {
+        const bytes = Buffer.from(text);
+        const length = 64 * 1024 - 1;
+        const starts = Array.from({ length: Math.ceil(bytes.length / length) }, (_, n) => n * length);
+        if (bytes.length <= length + 1) {
+            this.sendRaw(text);
+            return;
+        }
+        for (const start of starts) {
+            const more = start + length < bytes.length ? 1 : 0;
+            this.sendRaw(Buffer.concat([Buffer.of(more), bytes.subarray(start, start + length)]));
+        }
     }
 
     /** Sends an event without asking for an acknowledgement. */
     send(event: string, ...args: Array<unknown>) {
-        this.sendRaw(JSON.stringify({ type: "event", event, args }));
+        this.#send(JSON.stringify({ type: "event", event, args }));
     }
 
     /** Sends an event and returns the replies that arrive for it, as they arrive. */
@@ -209,7 +224,7 @@ export class Client {
         const id = String(this.#nextID++);
         const replies: Array<Reply> = [];
         this.#sent.set(id, { event, replies });
-        this.sendRaw(JSON.stringify({ type: "event", event, args, id }));
+        this.#send(JSON.stringify({ type: "event", event, args, id }));
         return replies;
     }
 

@@ -125,7 +125,7 @@ export class KeyedRateLimiter {
 }
 
 /** A fixed number of buckets that all keys share, so that it never forgets a penalty. */
-class SharedRateLimiter {
+export class SharedRateLimiter {
     readonly #seed = crypto.getRandomValues(new Uint32Array(1))[0] ?? 0;
     readonly #limit: Limit;
     readonly #buckets: Array<TokenBucket | undefined>;

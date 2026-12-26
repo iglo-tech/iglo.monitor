@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { MAX_MESSAGE_LENGTH } from "@/util/message-limit";
+import { MAX_FRAME_LENGTH, MAX_MESSAGE_LENGTH } from "@/util/message-limit";
 import { createNativeWebSocket } from "@/util/native-websocket-client";
 
 interface Message {
@@ -10,6 +10,8 @@ interface Message {
 
 let server: Bun.Server<undefined>;
 let received: Array<Message>;
+/** The parts of a message that is not complete. */
+let pieces: Array<Buffer>;
 let connections: Array<Bun.ServerWebSocket<undefined>>;
 /** What the server does with each message. */
 let onMessage: (socket: Bun.ServerWebSocket<undefined>, message: Message) => void;
@@ -27,6 +29,7 @@ const reply: typeof onMessage = (socket, { id, args }) => {
 beforeEach(async () => {
     received = [];
     connections = [];
+    pieces = [];
     onMessage = reply;
     server = Bun.serve({
         port: 0,
@@ -35,8 +38,17 @@ beforeEach(async () => {
             open: (socket) => {
                 connections.push(socket);
             },
+            maxPayloadLength: MAX_FRAME_LENGTH,
             message: (socket, data) => {
-                const message: Message = JSON.parse(String(data));
+                let text = String(data);
+                if (typeof data !== "string") {
+                    pieces.push(data.subarray(1));
+                    if (data[0] === 1) {
+                        return;
+                    }
+                    text = Buffer.concat(pieces.splice(0)).toString();
+                }
+                const message: Message = JSON.parse(text);
                 received.push(message);
                 onMessage(socket, message);
             },
@@ -109,4 +121,36 @@ test("a message that is too large is refused without sending it, and the connect
     expect(await client.request("save", [fitting])).toEqual({ reply: { ok: true, args: [fitting] } });
     expect(received).toHaveLength(1);
     expect(connections).toHaveLength(1);
+});
+
+test("messages in pieces keep their order among the others", async () => {
+    const texts = [
+        "😀".repeat(MAX_FRAME_LENGTH),
+        "short",
+        "ą".repeat(MAX_FRAME_LENGTH),
+        "x".repeat(MAX_FRAME_LENGTH - 100),
+    ];
+    await Promise.all(texts.map((text) => client.request("save", [text])));
+    expect(received.map(({ args }) => args[0])).toEqual(texts);
+    expect(connections).toHaveLength(1);
+});
+
+test("the client renews its connection without a word, but not while an event waits for its reply", async () => {
+    const told: Array<string> = [];
+    client.on("disconnect", () => told.push("disconnect"));
+    client.on("connect_error", () => told.push("connect_error"));
+    onMessage = (socket) => socket.send(JSON.stringify({ type: "renew" }));
+    const waiting = client.request("slow", []);
+    await Bun.sleep(100);
+    expect(connections).toHaveLength(1);
+    const [{ id } = {}] = received;
+    connections[0]?.send(JSON.stringify({ type: "reply", id, args: ["done"] }));
+    expect(await waiting).toEqual({ reply: "done" });
+
+    onMessage = reply;
+    connections[0]?.send(JSON.stringify({ type: "renew" }));
+    await nextEvent("connect");
+    expect(await client.request("save", ["a"])).toEqual({ reply: { ok: true, args: ["a"] } });
+    expect(connections.map(({ readyState }) => readyState)).toEqual([WebSocket.CLOSED, WebSocket.OPEN]);
+    expect(told).toEqual([]);
 });
