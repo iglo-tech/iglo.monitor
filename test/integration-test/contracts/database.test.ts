@@ -12,6 +12,7 @@ type Column = { name: string; type: string; notnull: number; dflt_value: string 
 /** Opens the database of a server, or a seed for one, for writing. */
 function write<T>(databasePath: string, action: (database: Database) => T) {
     const database = new Database(databasePath, { create: true, strict: true });
+    database.run("PRAGMA busy_timeout = 5000");
     try {
         return action(database);
     } finally {

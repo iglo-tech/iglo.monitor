@@ -71,6 +71,7 @@ test("a setting that cannot be read does not keep the server from stopping every
     expect(await client.request("setSettings", { keepDataPeriodDays: 30 }, "")).toMatchObject({ ok: true });
     {
         using db = new Database(databasePath);
+        db.run("PRAGMA busy_timeout = 5000");
         db.run("ALTER TABLE setting RENAME COLUMN value TO lost");
     }
 
