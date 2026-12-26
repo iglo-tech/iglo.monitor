@@ -32,12 +32,23 @@ test.concurrent("no monitor starts after the signal, also before the running one
     expect(await server.exit()).toBe(0);
 }, 60_000);
 
+function prepareWithTunnel(...held: Array<string>) {
+    const prepared = prepare(0, ...held);
+    using db = new Database(prepared.databasePath);
+    db.run("INSERT INTO setting (key, value) VALUES ('cloudflaredTunnelToken', '\"token\"')");
+    return prepared;
+}
+
+test.concurrent("the version check and then the tunnel start after the jobs", async () => {
+    const { directory, env } = prepareWithTunnel();
+    await using server = startServer(directory, { env });
+    await server.waitFor("The jobs start");
+    await server.waitFor("The version check starts");
+    await server.waitFor("Start cloudflared");
+}, 60_000);
+
 test.concurrent("a signal while the jobs start keeps the tunnel and the version check from starting", async () => {
-    const { directory, databasePath, env, release } = prepare(0, "jobs");
-    {
-        using db = new Database(databasePath);
-        db.run("INSERT INTO setting (key, value) VALUES ('cloudflaredTunnelToken', '\"token\"')");
-    }
+    const { directory, env, release } = prepareWithTunnel("jobs");
     await using server = startServer(directory, { env });
     await server.waitFor("The jobs start");
     server.child.kill("SIGTERM");
