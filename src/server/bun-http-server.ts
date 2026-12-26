@@ -1,264 +1,16 @@
 // @ts-nocheck
 "use strict";
 
-import fs from "fs";
 import * as Option from "effect/Option";
-import { Database as SQLiteDatabase } from "bun:sqlite";
-import { isDev } from "@/server/runtime-flags";
 import { log } from "@/server/logger";
 import { Realtime } from "@/server/realtime";
 import { printServerUrls } from "@/server/server-urls";
-import { Heartbeats } from "@/server/services/heartbeats";
-import { KumaDatabase } from "@/server/services/kuma-database";
-import { Maintenances } from "@/server/services/maintenances";
-import { MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
-import type { DataPaths } from "@/server/services/data-directory";
-import type { SQLiteStoreContract } from "@/server/sqlite-store";
+import type { AppRuntime } from "@/server/app-runtime";
 import type { DatabaseMaintenanceCoordinator } from "@/server/database-maintenance";
-import { SessionRepository } from "@/server/repositories/sessions";
+import type { SnapshotRoutes } from "@/server/snapshot-routes";
 import { handleApiRequest } from "@/server/routers/api-router";
 import { handleFrontendRequest } from "@/server/routers/frontend-router";
-import { jsonResponse, redirectResponse, textResponse } from "@/server/bun-response";
-
-function validateSqliteSnapshot(snapshotPath) {
-    const db = new SQLiteDatabase(snapshotPath, { strict: true });
-    try {
-        const check = db.query("PRAGMA quick_check").get();
-        if (Object.values(check || {})[0] !== "ok") {
-            throw new Error("Snapshot failed SQLite integrity validation.");
-        }
-        const requiredTables = db
-            .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('monitor', 'setting', 'user')")
-            .all();
-        if (requiredTables.length !== 3) {
-            throw new Error("Snapshot is not an iglo.monitor database.");
-        }
-        if (db.query("PRAGMA foreign_key_check").all().length > 0) {
-            throw new Error("Snapshot failed foreign-key validation.");
-        }
-    } finally {
-        db.close();
-        fs.rmSync(`${snapshotPath}-shm`, { force: true });
-        fs.rmSync(`${snapshotPath}-wal`, { force: true });
-    }
-}
-
-async function stopRuntimeForSnapshot(server, monitors, settings, backgroundJobs, appRuntime) {
-    backgroundJobs.stop();
-    await monitors.unload();
-    // Only now, because the last checks still ask for the maintenances.
-    await appRuntime.runPromise(Maintenances.use(({ unload }) => unload));
-    await server.getLoadedMonitorType("real-browser")?.resetChrome();
-    await appRuntime.runPromise(Heartbeats.use(({ reset }) => reset));
-    await settings.clearCache();
-}
-
-async function reloadRuntimeAfterSnapshot(server, monitors, settings, backgroundJobs, appRuntime) {
-    await settings.clearCache();
-    const jwtSecret = await appRuntime.runPromise(SessionRepository.use(({ secret }) => secret));
-    server.jwtSecret = jwtSecret?.value || null;
-    await server.initAfterDatabaseReady();
-
-    await monitors.reload();
-    await backgroundJobs.start();
-}
-
-function createSnapshotMonitorRuntime(monitors) {
-    let resume = null;
-
-    return {
-        async stop() {
-            resume = await monitors.suspend();
-        },
-        async reload() {
-            const startAgain = resume;
-            resume = null;
-            await startAgain?.();
-        },
-    };
-}
-
-/** The connection that the runtime owns, as the snapshot routes use it. */
-interface SnapshotConnection {
-    isOpen(): boolean;
-    open(): Promise<void>;
-    close(): Promise<void>;
-}
-
-const snapshotConnection = (store: SQLiteStoreContract, appRuntime): SnapshotConnection => ({
-    isOpen: () => store.isOpen(),
-    open: () => appRuntime.runPromise(KumaDatabase.use(({ open }) => open)),
-    close: () => appRuntime.runPromise(KumaDatabase.use(({ close }) => close)),
-});
-
-async function takeSqliteSnapshot(
-    connection: SnapshotConnection,
-    dataPaths: DataPaths,
-    databaseMaintenance: DatabaseMaintenanceCoordinator,
-    runtime,
-    copySnapshot = fs.cpSync,
-    snapshotState = { phase: "idle" }
-) {
-    return databaseMaintenance.maintain(async () => {
-        let operationError;
-        let runtimeStopped = false;
-        snapshotState.phase = "quiescing";
-        try {
-            try {
-                runtimeStopped = true;
-                await runtime.stop();
-                await connection.close();
-                snapshotState.phase = "copying";
-                try {
-                    await copySnapshot(dataPaths.sqlitePath, `${dataPaths.sqlitePath}.e2e-snapshot`);
-                } catch (error) {
-                    throw new Error("Unable to copy SQLite DB.", { cause: error });
-                }
-            } catch (error) {
-                operationError = error;
-            }
-
-            const recoveryErrors = [];
-            try {
-                if (!connection.isOpen()) {
-                    await connection.open();
-                }
-            } catch (recoveryError) {
-                recoveryErrors.push(recoveryError);
-            }
-
-            if (runtimeStopped && connection.isOpen()) {
-                snapshotState.phase = "rehydrating";
-                try {
-                    await runtime.reload();
-                } catch (recoveryError) {
-                    recoveryErrors.push(recoveryError);
-                }
-            }
-
-            if (recoveryErrors.length) {
-                throw new AggregateError(
-                    operationError ? [operationError, ...recoveryErrors] : recoveryErrors,
-                    "Snapshot copy and recovery failed"
-                );
-            }
-
-            if (operationError) {
-                throw operationError;
-            }
-        } finally {
-            snapshotState.phase = "idle";
-        }
-    });
-}
-
-async function restoreSqliteSnapshot(
-    server,
-    store: SQLiteStoreContract,
-    connection: SnapshotConnection,
-    dataPaths: DataPaths,
-    databaseMaintenance: DatabaseMaintenanceCoordinator,
-    runtime = null,
-    settings,
-    backgroundJobs,
-    snapshotState = { phase: "idle" },
-    appRuntime
-) {
-    const monitors = new MonitorLifecycleClient(appRuntime);
-    runtime ||= {
-        stop: () => stopRuntimeForSnapshot(server, monitors, settings, backgroundJobs, appRuntime),
-        reload: () => reloadRuntimeAfterSnapshot(server, monitors, settings, backgroundJobs, appRuntime),
-    };
-    return databaseMaintenance.maintain(async () => {
-        const snapshotPath = `${dataPaths.sqlitePath}.e2e-snapshot`;
-        if (!fs.existsSync(snapshotPath)) {
-            throw new Error("Snapshot doesn't exist.");
-        }
-
-        const suffix = crypto.randomUUID();
-        const restorePath = `${dataPaths.sqlitePath}.e2e-restore-${suffix}`;
-        const backupPath = `${dataPaths.sqlitePath}.e2e-backup-${suffix}`;
-        let backupCreated = false;
-        let runtimeStopped = false;
-
-        snapshotState.phase = "validating";
-        try {
-            fs.copyFileSync(snapshotPath, restorePath);
-            validateSqliteSnapshot(restorePath);
-
-            snapshotState.phase = "quiescing";
-            runtimeStopped = true;
-            await runtime.stop();
-            snapshotState.phase = "restoring";
-            await connection.close();
-            fs.renameSync(dataPaths.sqlitePath, backupPath);
-            backupCreated = true;
-            fs.renameSync(restorePath, dataPaths.sqlitePath);
-            await connection.open();
-
-            snapshotState.phase = "rehydrating";
-            await runtime.reload();
-            fs.rmSync(backupPath, { force: true });
-            backupCreated = false;
-        } catch (error) {
-            if (!runtimeStopped) {
-                throw error;
-            }
-
-            const recoveryErrors = [];
-            try {
-                await runtime.stop();
-            } catch (recoveryError) {
-                recoveryErrors.push(recoveryError);
-            }
-
-            let canRollback = true;
-            if (backupCreated && connection.isOpen()) {
-                try {
-                    await connection.close();
-                } catch (recoveryError) {
-                    recoveryErrors.push(recoveryError);
-                    canRollback = false;
-                }
-            }
-
-            if (backupCreated && canRollback) {
-                try {
-                    fs.rmSync(dataPaths.sqlitePath, { force: true });
-                    fs.renameSync(backupPath, dataPaths.sqlitePath);
-                    backupCreated = false;
-                } catch (recoveryError) {
-                    recoveryErrors.push(recoveryError);
-                }
-            }
-
-            if (!connection.isOpen()) {
-                try {
-                    await connection.open();
-                } catch (recoveryError) {
-                    recoveryErrors.push(recoveryError);
-                }
-            }
-
-            if (connection.isOpen()) {
-                try {
-                    await runtime.reload();
-                } catch (recoveryError) {
-                    recoveryErrors.push(recoveryError);
-                }
-            }
-
-            if (recoveryErrors.length) {
-                throw new AggregateError([error, ...recoveryErrors], "Snapshot restore and recovery failed");
-            }
-
-            throw error;
-        } finally {
-            fs.rmSync(restorePath, { force: true });
-            snapshotState.phase = "idle";
-        }
-    });
-}
+import { redirectResponse, textResponse } from "@/server/bun-response";
 
 /**
  * Bun gives a request without a usable host name only its path as URL. HTTP/1.0 allows a request without any host name,
@@ -272,85 +24,20 @@ function withUsableURL(request: Request) {
     return request.headers.has("host") ? null : new Request(`http://localhost${request.url}`, request);
 }
 
-function isSnapshotControlRequest(request) {
-    if (request.method !== "GET") {
-        return false;
-    }
-    return ["/_e2e/sqlite-snapshot-state", "/_e2e/take-sqlite-snapshot", "/_e2e/restore-sqlite-snapshot"].includes(
-        new URL(request.url).pathname
-    );
-}
-
-async function handleDevRequest(
-    request,
-    server,
-    store: SQLiteStoreContract,
-    dataPaths: DataPaths,
-    databaseMaintenance: DatabaseMaintenanceCoordinator,
-    snapshotRuntime,
-    settings,
-    backgroundJobs,
-    snapshotState,
-    appRuntime,
-    disableFrameSameOrigin,
-    development = isDev
-) {
-    if (!development) {
-        return null;
-    }
-
-    const url = new URL(request.url);
-
-    if (request.method === "GET" && url.pathname === "/_e2e/sqlite-snapshot-state") {
-        return jsonResponse({ phase: snapshotState.phase }, { disableFrameSameOrigin });
-    }
-
-    if (request.method === "GET" && url.pathname === "/_e2e/take-sqlite-snapshot") {
-        await takeSqliteSnapshot(
-            snapshotConnection(store, appRuntime),
-            dataPaths,
-            databaseMaintenance,
-            snapshotRuntime,
-            fs.cpSync,
-            snapshotState
-        );
-
-        return textResponse("Snapshot taken.", { disableFrameSameOrigin });
-    }
-
-    if (request.method === "GET" && url.pathname === "/_e2e/restore-sqlite-snapshot") {
-        await restoreSqliteSnapshot(
-            server,
-            store,
-            snapshotConnection(store, appRuntime),
-            dataPaths,
-            databaseMaintenance,
-            null,
-            settings,
-            backgroundJobs,
-            snapshotState,
-            appRuntime
-        );
-
-        return textResponse("Snapshot restored.", { disableFrameSameOrigin });
-    }
-
-    return null;
+interface HandlerOptions {
+    databaseMaintenance: Pick<DatabaseMaintenanceCoordinator, "run">;
+    appRuntime: AppRuntime;
+    disableFrameSameOrigin: boolean;
+    /** Only in development. */
+    answerSnapshot?: SnapshotRoutes;
 }
 
 function createBunFetchHandler({
-    server,
-    store,
-    dataPaths,
     databaseMaintenance,
-    backgroundJobs,
     appRuntime,
     disableFrameSameOrigin,
-    settings,
-    development = isDev,
-    snapshotRuntime = createSnapshotMonitorRuntime(new MonitorLifecycleClient(appRuntime)),
-}) {
-    const snapshotState = { phase: "idle" };
+    answerSnapshot,
+}: HandlerOptions) {
     const fetch = async function (request, received, bunServer) {
         const url = new URL(request.url);
 
@@ -394,54 +81,23 @@ function createBunFetchHandler({
         if (request === null) {
             return textResponse("The request has no usable host name.", { status: 400, disableFrameSameOrigin });
         }
-        if (development && isSnapshotControlRequest(request)) {
-            return handleDevRequest(
-                request,
-                server,
-                store,
-                dataPaths,
-                databaseMaintenance,
-                snapshotRuntime,
-                settings,
-                backgroundJobs,
-                snapshotState,
-                appRuntime,
-                disableFrameSameOrigin,
-                development
-            );
+        // Outside the gate, because it waits for the requests that are inside.
+        const snapshotResponse = answerSnapshot === undefined ? null : await answerSnapshot(request);
+        if (snapshotResponse) {
+            return snapshotResponse;
         }
 
         return databaseMaintenance.run(() => fetch(request, received, bunServer));
     };
 }
 
-function listenWithBunServe({
-    server,
-    store,
-    dataPaths,
-    databaseMaintenance,
-    backgroundJobs,
-    appRuntime,
-    settings,
-    hostname,
-    port,
-    tls,
-    disableFrameSameOrigin,
-}) {
+function listenWithBunServe({ server, hostname, port, tls, ...options }) {
+    const { appRuntime } = options;
     const bunServer = Bun.serve({
         hostname,
         port,
         tls,
-        fetch: createBunFetchHandler({
-            server,
-            store,
-            dataPaths,
-            databaseMaintenance,
-            backgroundJobs,
-            appRuntime,
-            settings,
-            disableFrameSameOrigin,
-        }),
+        fetch: createBunFetchHandler(options),
         websocket: {
             open(ws) {
                 appRuntime.runFork(Realtime.use((realtime) => realtime.open(ws)));
@@ -464,10 +120,4 @@ function listenWithBunServe({
     return bunServer;
 }
 
-export {
-    createBunFetchHandler,
-    isSnapshotControlRequest,
-    listenWithBunServe,
-    restoreSqliteSnapshot,
-    takeSqliteSnapshot,
-};
+export { createBunFetchHandler, listenWithBunServe };
