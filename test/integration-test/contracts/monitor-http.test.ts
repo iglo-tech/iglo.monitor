@@ -173,7 +173,8 @@ test("a failed check is retried as often as the monitor says before it is down",
     await client.request("pauseMonitor", id);
     const stored = beats(id).map(({ status, retries, important }) => [status, retries, important]);
     expect(stored.slice(0, 4)).toEqual([
-        [PENDING, 1, 0],
+        // The first beat of a monitor is always important.
+        [PENDING, 1, 1],
         [PENDING, 2, 0],
         [DOWN, 3, 1],
         [DOWN, 4, 0],
