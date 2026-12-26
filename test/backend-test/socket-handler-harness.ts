@@ -36,6 +36,9 @@ type Reply = {
     msgi18n?: boolean;
     maintenanceID?: number;
     monitor?: object;
+    gameList?: ReadonlyArray<{ pretty: string }>;
+    list?: ReadonlyArray<string>;
+    content?: string;
 };
 
 const password = "correct horse battery staple";
