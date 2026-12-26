@@ -118,9 +118,10 @@ describe("Steam Monitor", () => {
         expect(capturedOptions.params.key).toBe("test-steam-api-key");
         expect(capturedOptions.timeout).toBeGreaterThan(29_000);
         expect(capturedOptions.timeout).toBeLessThanOrEqual(30_000);
-        expect(capturedPingArgs.at(-2)).toBeGreaterThan(29);
-        expect(capturedPingArgs.at(-2)).toBeLessThanOrEqual(30);
-        expect(capturedPingArgs.at(-1)).toBe(2);
+        const [, pinged] = capturedPingArgs;
+        expect(pinged.deadline).toBeGreaterThan(29);
+        expect(pinged.deadline).toBeLessThanOrEqual(30);
+        expect(pinged.timeout).toBe(2);
         expect(heartbeat.status).toBe(UP);
         expect(heartbeat.msg).toBe("Test Steam Server");
         expect(heartbeat.ping).toBe(42);

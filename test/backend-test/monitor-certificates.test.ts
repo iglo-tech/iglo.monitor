@@ -6,7 +6,6 @@ import { certificate, makeCertificates } from "@/../test/certificates";
 import type { CertificateMonitor } from "@/server/certificate-observer";
 import { GlobalpingMonitorType } from "@/server/monitor-types/globalping";
 import type { SeenCertificate } from "@/server/services/monitor-certificates";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { SQLiteStore } from "@/server/sqlite-store";
 
 const monitor: CertificateMonitor = {
@@ -45,7 +44,7 @@ const stored = () => store.getCol("SELECT info_json FROM monitor_tls_info WHERE 
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "iglo-monitor-certificates-"));
-    store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    store = new SQLiteStore();
     await store.connect({
         sqlitePath: path.join(directory, "kuma.db"),
         templatePath: path.join(process.cwd(), "out/kuma.db"),
@@ -150,6 +149,29 @@ test("a group that is paused during a notice stops the next one", async () => {
     expect(sent).toHaveLength(1);
     // The other limit is still due after the group resumes.
     expect(await announced()).toEqual([14]);
+});
+
+test("a database error while a notice is handled is logged and does not fail the check", async () => {
+    await setLimits("[7]");
+    await link(1);
+    await store.exec(
+        "CREATE TRIGGER refuse BEFORE INSERT ON notification_sent_history BEGIN SELECT RAISE(ABORT, 'refused by the test'); END"
+    );
+    await seen({ certInfo: certificate() });
+    expect(sent).toHaveLength(1);
+    expect(logged.join("\n")).toContain("Cannot send cert notification:");
+});
+
+test("a notice without a fingerprint that is already recorded is recorded without an error", async () => {
+    await setLimits("[7]");
+    await link(1);
+    // As if another check recorded the notice while this one was delivering it.
+    onDelivery = () =>
+        store.exec("INSERT INTO notification_sent_history (type, monitor_id, days) VALUES ('certificate', 1, 7)");
+    await seen({ certInfo: certificate({ fingerprint256: "" }) });
+    expect(sent).toHaveLength(1);
+    expect(logged.join("\n")).not.toContain("Cannot send cert notification");
+    expect(await announced()).toEqual([7]);
 });
 
 test.each<[string, Partial<CertificateMonitor>]>([

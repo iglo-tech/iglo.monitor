@@ -7,12 +7,11 @@ import { MonitorRuntimeRegistry } from "@/server/monitor-runtime-registry";
 import { IgloMonitorServer } from "@/server/iglo-monitor-server";
 import { sendMonitorTypeList } from "@/server/client";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import { fakeProvider, testRegistry } from "@/../test/notification-registry";
 import { makeSettings } from "@/../test/settings";
 
 function createServer() {
-    const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+    const store = new SQLiteStore();
     return new IgloMonitorServer(store, makeSettings(store), defaultAppConfig, unusedDataPaths);
 }
 

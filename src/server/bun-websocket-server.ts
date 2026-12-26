@@ -86,7 +86,9 @@ export class BunRealtimeSocket extends EventEmitter {
                 this.listeners(event),
                 (listener) =>
                     Effect.tryPromise({
-                        try: async () => listener.apply(this, args),
+                        try: async () => {
+                            await listener.apply(this, args);
+                        },
                         catch: (cause) =>
                             new ListenerError({
                                 message: `The event ${event} failed: ${describeFailure(cause)}`,

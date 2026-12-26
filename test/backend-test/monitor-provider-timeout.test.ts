@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { snmpType } from "@/../test/socket-checks";
 
 import { afterEach, beforeAll, describe, expect, jest, test } from "bun:test";
 import { asClass } from "@/../test/prepared-checks";
@@ -19,7 +20,6 @@ import { MysqlMonitorType } from "@/server/monitor-types/mysql";
 import { postgresCheck } from "@/server/monitor-types/postgres";
 import { redisCheck } from "@/server/monitor-types/redis";
 import { SMTPMonitorType } from "@/server/monitor-types/smtp";
-import { SNMPMonitorType } from "@/server/monitor-types/snmp";
 import { runCommand } from "@/server/process-helper";
 
 beforeAll(async () => {
@@ -244,7 +244,7 @@ describe("monitor provider timeout cleanup", () => {
                 let capture;
                 let error;
                 try {
-                    result = new SNMPMonitorType()
+                    result = snmpType()
                         .check(snmpMonitor({ port: fixture.port }), {})
                         .catch((error) => error);
                     capture = await created.promise;
@@ -297,7 +297,7 @@ describe("monitor provider timeout cleanup", () => {
                 let capture;
                 try {
                     const monitor = newMonitor(snmpMonitor({ port: fixture.port, maxretries: 1000 }));
-                    const check = new SNMPMonitorType().check(monitor, {});
+                    const check = snmpType().check(monitor, {});
                     const result = check.then(
                         () => {
                             settlements++;
@@ -366,7 +366,7 @@ describe("monitor provider timeout cleanup", () => {
                 };
                 snmp.createSession = () => session;
                 const heartbeat = {};
-                const check = new SNMPMonitorType().check(snmpMonitor(), heartbeat);
+                const check = snmpType().check(snmpMonitor(), heartbeat);
                 if (outcome === "success") {
                     await check;
                     expect(heartbeat.status).toBe(1);
@@ -382,7 +382,7 @@ describe("monitor provider timeout cleanup", () => {
             snmp.createSession = () => {
                 throw new Error("session creation failed");
             };
-            await expect(new SNMPMonitorType().check(snmpMonitor(), {})).rejects.toThrow("session creation failed");
+            await expect(snmpType().check(snmpMonitor(), {})).rejects.toThrow("session creation failed");
         } finally {
             snmp.createSession = originalCreateSession;
         }
@@ -408,15 +408,17 @@ describe("monitor provider timeout cleanup", () => {
         snmp.createSession = () => session;
         jest.useFakeTimers();
         try {
-            const result = new SNMPMonitorType().check(snmpMonitor(), {}).then(
-                () => {
-                    settlements++;
-                },
-                (error) => {
-                    settlements++;
-                    return error;
-                }
-            );
+            const result = snmpType()
+                .check(snmpMonitor(), {})
+                .then(
+                    () => {
+                        settlements++;
+                    },
+                    (error) => {
+                        settlements++;
+                        return error;
+                    }
+                );
             jest.advanceTimersByTime(99);
             await Promise.resolve();
             expect(settlements).toBe(0);

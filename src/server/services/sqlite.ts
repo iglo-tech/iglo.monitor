@@ -102,7 +102,7 @@ export class Sqlite extends Context.Service<
         readonly inTransaction: Effect.Effect<boolean>;
     }
 >()("iglo.monitor/services/Sqlite") {
-    /** Interop with the Promise-based store until #115 replaces it. */
+    /** The Promise-based store has the one connection, which the modules that are not rewritten yet share. */
     static readonly layerFromStore = (store: Store) => {
         const runInside = <A>(
             current: RunningTransaction,
@@ -121,7 +121,7 @@ export class Sqlite extends Context.Service<
 
         const run = <A>(
             inside: (transaction: SynchronousTransaction) => A,
-            outside: (signal: AbortSignal) => Promise<A>,
+            outside: () => Promise<A>,
             mode?: TransactionMode
         ) =>
             Effect.flatMap(CurrentTransaction, (current) =>
@@ -149,7 +149,7 @@ export class Sqlite extends Context.Service<
                     Effect.flatten(
                         run(
                             (transaction) => transaction.nested(body),
-                            (signal) => store.transact(body, signal, mode),
+                            () => store.transact(body, mode),
                             mode
                         )
                     ),

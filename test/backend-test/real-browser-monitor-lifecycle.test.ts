@@ -5,7 +5,6 @@ import { newMonitor } from "@/../test/monitors";
 import { afterEach, beforeAll, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { describeConnectionError, secretsOfMonitor } from "@/server/connection-error";
 import { RemoteBrowser } from "@/server/remote-browser";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
@@ -35,7 +34,7 @@ beforeAll(async () => {
 let settings;
 
 beforeEach(() => {
-    store = new StoreClass({ modelMapping: SQLITE_MODEL_MAPPING });
+    store = new StoreClass();
     settings = { get: async () => configuredExecutable };
     browserRuntime = new RealBrowserMonitorType(store, settings, {
         screenshotDir: os.tmpdir(),
@@ -247,7 +246,7 @@ describe("Chromium executable", () => {
 
 describe("real-browser monitor lifecycle", () => {
     test("two server registries do not share a remote browser owner", async () => {
-        const secondStore = new StoreClass({ modelMapping: SQLITE_MODEL_MAPPING });
+        const secondStore = new StoreClass();
         const firstBrowser = successfulBrowser();
         const secondBrowser = successfulBrowser();
         const remote = spyOn(RemoteBrowser, "get").mockResolvedValue({

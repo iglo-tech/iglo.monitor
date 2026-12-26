@@ -112,6 +112,32 @@ test.concurrent("a pause does not wait for a MongoDB server without a greeting, 
     });
 });
 
+// How many connections the check has made by the time it waits for the silent server.
+for (const [name, values, connections] of [
+    ["TCP with TLS", { type: "port", smtpSecurity: "secure", expiryNotification: true }, 2],
+    ["TCP with STARTTLS", { type: "port", smtpSecurity: "starttls", expiryNotification: true }, 2],
+    ["expected TLS alert", { type: "port", expectedTlsAlert: "certificate_required" }, 1],
+    ["WebSocket", { type: "websocket-upgrade" }, 1],
+] as const) {
+    test.concurrent(`a pause ends a running ${name} check and its connection`, async () => {
+        using target = new StandIn();
+        const { server, client } = await ContractServer.startWithAdmin();
+        await server.during(async () => {
+            const { id } = await add(client, {
+                ...values,
+                hostname: "127.0.0.1",
+                port: target.port,
+                url: `ws://127.0.0.1:${target.port}/`,
+            });
+            await until(() => target.accepted >= connections, "the check");
+
+            expect(record(await within(5, () => client.request("pauseMonitor", id))).ok).toBe(true);
+            expect(await target.allClosed(5000)).toBe(true);
+            expectNoResult(server);
+        });
+    });
+}
+
 // The library that asks a mail server cannot be told to stop.
 const uncancellable = { type: "smtp", hostname: "127.0.0.1", smtpSecurity: "none" };
 

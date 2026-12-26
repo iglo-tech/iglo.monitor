@@ -11,9 +11,8 @@ import net from "node:net";
 import path from "node:path";
 import httpClient, { parseProxy } from "@/server/http-client";
 import { SQLiteStore } from "@/server/sqlite-store";
-import { SQLITE_MODEL_MAPPING } from "@/server/sqlite-model-mapping";
 
-const store = new SQLiteStore({ modelMapping: SQLITE_MODEL_MAPPING });
+const store = new SQLiteStore();
 
 let ipv6ProxyServer;
 try {

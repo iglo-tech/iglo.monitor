@@ -46,4 +46,23 @@ describe("RADIUS monitor", () => {
             /nothing answers on that port, check the server and the port/
         );
     });
+
+    test("gives up a request at once when it is told to", async () => {
+        const silent = dgram.createSocket("udp4");
+        const received = Promise.withResolvers<void>();
+        silent.on("message", () => received.resolve());
+        await new Promise<void>((resolve) => {
+            silent.bind(0, "127.0.0.1", resolve);
+        });
+        const stop = new AbortController();
+        const { port } = silent.address();
+        const request = radius("127.0.0.1", "user", "pass", null, null, "secret", port, 60_000, stop.signal);
+        try {
+            await received.promise;
+            stop.abort();
+            await expect(request).rejects.toThrow("The request was given up");
+        } finally {
+            silent.close();
+        }
+    });
 });

@@ -1,6 +1,6 @@
+import { snmpType } from "@/../test/socket-checks";
 import { describe, test, expect } from "bun:test";
 import { GenericContainer } from "testcontainers";
-import { SNMPMonitorType } from "@/server/monitor-types/snmp";
 import { UP } from "@/constants";
 
 describe("SNMPMonitorType", () => {
@@ -31,7 +31,7 @@ describe("SNMPMonitorType", () => {
                     expectedValue: "",
                 };
 
-                const snmpMonitor = new SNMPMonitorType();
+                const snmpMonitor = snmpType();
                 const heartbeat: { status?: number; msg?: string } = {};
 
                 await snmpMonitor.check(monitor, heartbeat, {});
@@ -59,7 +59,7 @@ describe("SNMPMonitorType", () => {
                 maxretries: 1,
             };
 
-            const snmpMonitor = new SNMPMonitorType();
+            const snmpMonitor = snmpType();
             const heartbeat: { status?: number; msg?: string } = {};
 
             await expect(snmpMonitor.check(monitor, heartbeat, {})).rejects.toThrow(/timed? ?out|timeout/i);
