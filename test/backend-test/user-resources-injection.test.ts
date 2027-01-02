@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -47,7 +48,11 @@ const addKey = (name: string) =>
 const mail = { name: "mail", type: "smtp", applyExisting: true };
 
 const addProxy = ProxyRepository.use((proxies) =>
-    proxies.add(validateProxyDefinition({ protocol: "http", host: "proxy.example", port: 8080 }), false, 1)
+    proxies.add(
+        Effect.runSync(validateProxyDefinition({ protocol: "http", host: "proxy.example", port: 8080 })),
+        false,
+        1
+    )
 );
 const addNotification = NotificationRepository.use((notifications) =>
     notifications.add(toNotificationInput(mail), false, 1)
@@ -119,7 +124,9 @@ describe("user resource storage injection", () => {
             const proxy = await repositories.runPromise(addProxy);
             const notification = await repositories.runPromise(addNotification);
 
-            await expect(resolveCoreHttpProxy(store, "http", proxy, 2, false)).rejects.toThrow("unavailable");
+            await expect(Effect.runPromise(resolveCoreHttpProxy(store, "http", proxy, 2, false))).rejects.toThrow(
+                "unavailable"
+            );
             await expect(
                 repositories.runPromise(NotificationRepository.use((service) => service.delete(notification, 2)))
             ).rejects.toThrow("not found");

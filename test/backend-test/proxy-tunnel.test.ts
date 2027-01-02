@@ -1,10 +1,16 @@
 import { until } from "@/../test/integration-test/contracts/harness";
 import { RecordingProxy } from "@/../test/integration-test/contracts/recording-proxy";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import tls from "node:tls";
+import { openProxyTunnel } from "@/server/proxy-tunnel";
 import { inspectRemoteCertificate } from "@/server/tls-cert";
 
 const fixtures = path.join(import.meta.dirname, "../integration-test/contracts/fixtures");
@@ -94,3 +100,98 @@ test("a site that keeps sending does not keep the connection of the inspection o
     await until(() => opened === 1 && closed === 1, "the connection stays open");
     server.close();
 }, 30_000);
+
+/** A proxy that gives `answer` to each request and leaves the connection open. */
+async function openEndedProxy(answer: string) {
+    const connections: Array<net.Socket> = [];
+    let closed = 0;
+    const server = net.createServer({ allowHalfOpen: true }, (socket) => {
+        connections.push(socket);
+        socket.on("error", () => socket.destroy());
+        socket.on("end", () => socket.destroy());
+        socket.on("close", () => closed++);
+        socket.once("data", () => socket.write(answer));
+    });
+    await new Promise<void>((resolve) => {
+        server.listen(0, "127.0.0.1", resolve);
+    });
+    const address = server.address();
+    return {
+        proxy: {
+            protocol: "http",
+            host: "127.0.0.1",
+            port: typeof address === "object" && address !== null ? address.port : 0,
+            auth: false,
+            username: null,
+            password: null,
+        },
+        opened: () => connections.length,
+        closed: () => closed,
+        [Symbol.dispose]: () => {
+            for (const socket of connections) {
+                socket.destroy();
+            }
+            server.close();
+        },
+    };
+}
+
+const isRequest = (value: unknown): value is http.ClientRequest =>
+    typeof value === "object" && value !== null && "prependOnceListener" in value;
+
+const OPENED = "HTTP/1.1 200 Connection established\r\n\r\n";
+
+test.each(["before", "after"] as const)(
+    "a caller that is interrupted just %s the tunnel opens leaves no connection",
+    async (moment) => {
+        using server = await openEndedProxy(OPENED);
+        using requests = spyOn(http, "request");
+        const fiber = Effect.runFork(
+            Effect.scoped(Effect.andThen(openProxyTunnel(server.proxy, "site.test:443", 10_000), Effect.never))
+        );
+        let interrupted = false;
+        const interrupt = () => {
+            interrupted = true;
+            fiber.interruptUnsafe();
+        };
+        const request: unknown = requests.mock.results[0]?.value;
+        if (!isRequest(request)) {
+            throw new TypeError("no request was made");
+        }
+        if (moment === "before") {
+            request.prependOnceListener("connect", interrupt);
+        } else {
+            request.once("connect", interrupt);
+        }
+        const exit = await Effect.runPromise(Fiber.await(fiber));
+        expect(interrupted).toBe(true);
+        expect(Exit.isSuccess(exit)).toBe(false);
+        await until(() => server.opened() === 1 && server.closed() === 1, "the connection stays open");
+    }
+);
+
+test.each([
+    ["does not answer", "", "The proxy did not answer in time"],
+    ["refuses", "HTTP/1.1 407 Proxy Authentication Required\r\n\r\n", "The proxy refused the connection (HTTP 407)"],
+])("no connection is left to a proxy that %s", async (_name, answer, message) => {
+    using server = await openEndedProxy(answer);
+    const error = await Effect.runPromise(
+        Effect.scoped(Effect.flip(openProxyTunnel(server.proxy, "site.test:443", 300)))
+    );
+    expect(error.message).toBe(message);
+    await until(() => server.opened() === 1 && server.closed() === 1, "the connection stays open");
+});
+
+test("a tunnel that opened stays open for the caller", async () => {
+    using server = await openEndedProxy(OPENED);
+    await Effect.runPromise(
+        Effect.scoped(
+            Effect.gen(function* () {
+                const tunnel = yield* openProxyTunnel(server.proxy, "site.test:443", 300);
+                yield* Effect.sleep(600);
+                expect([tunnel.destroyed, server.closed()]).toEqual([false, 0]);
+            })
+        )
+    );
+    await until(() => server.closed() === 1, "the connection stays open");
+});
