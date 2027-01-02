@@ -175,10 +175,9 @@ test("an edit with an unsavable setting is refused, and the log has the error wi
         })
     );
     const monitor = { ...payload, id: group, accepted_statuscodes: [200] };
-    const reply = await client.request("editMonitor", monitor);
-    for (const spy of output) {
-        spy.mockRestore();
-    }
+    const reply = await client.request("editMonitor", monitor).finally(() => {
+        output.forEach((spy) => spy.mockRestore());
+    });
 
     const msg = "Accepted status codes are not all strings";
     expect(reply).toEqual({ ok: false, msg });

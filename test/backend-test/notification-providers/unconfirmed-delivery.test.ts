@@ -2,7 +2,9 @@ import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import * as Effect from "effect/Effect";
 import { runApprise } from "@/server/apprise-program";
+import { CurrentDelivery } from "@/server/notifications/delivery-failed";
 import httpClient from "@/server/http-client";
 import { sendNotification } from "@/server/notification-provider-registry";
 import { testRegistry } from "@/../test/notification-registry";
@@ -186,14 +188,26 @@ describe("Apprise", () => {
         fakeApprise(HANGING());
         fs.rmSync(pids, { force: true });
         const interruption = new AbortController();
-        const delivery = failureOf(runApprise([], interruption.signal));
+        const delivery = failureOf(
+            Effect.runPromise(
+                runApprise([], 300_000).pipe(
+                    Effect.provideService(CurrentDelivery, {
+                        notification: {},
+                        message: "",
+                        monitor: null,
+                        heartbeat: null,
+                        proxy: undefined,
+                    })
+                ),
+                { signal: interruption.signal }
+            )
+        );
         while (!fs.existsSync(pids) || fs.readFileSync(pids, "utf8") === "") {
             await Bun.sleep(10);
         }
         interruption.abort();
-        expect(await delivery).toBe("DeliveryError: Apprise was ended because the server stops");
+        expect(await delivery).toContain("interrupted");
         await expectNothingLeft();
-        expect(await failureOf(runApprise([], interruption.signal))).toContain("Apprise was not started");
     });
 });
 

@@ -49,9 +49,13 @@ afterAll(async () => {
 const send = (type: string, config: Fields) =>
     client.request("testNotification", { name: "Contract", type, ...config });
 
-/** Sends every kind of message that the app has: a test, a down and an up alert, and one for a certificate and a domain. */
+/**
+ * Sends every kind of message that the app has: a test, a down and an up alert, and one for a certificate and a domain.
+ * Returns the reply to the test.
+ */
 async function sendAll(type: string, config: Fields, afterEach = () => {}) {
-    expect(await send(type, config)).toMatchObject({ ok: true });
+    const reply = await send(type, config);
+    expect(reply).toMatchObject({ ok: true });
     afterEach();
     const notification = record(await client.request("addNotification", { name: "Contract", type, ...config }, null));
     const id = number(notification.id);
@@ -85,6 +89,7 @@ async function sendAll(type: string, config: Fields, afterEach = () => {}) {
         await until(() => alerts() > before, "the alert was not recorded");
         afterEach();
     }
+    return reply;
 }
 
 /** The texts of these messages, without what differs in every run. */
@@ -102,11 +107,14 @@ test("Apprise runs the program with the message, the target and the title", asyn
         const log = fs.readFileSync(path.join(server.dataDir, "apprise.log"), "utf8");
         runs.push(stable(log, since).split("\n"));
     };
-    await sendAll("apprise", { appriseURL: "json://target.test", title: "Title; $(id)" }, takeRun);
+    const sent = { ok: true, msg: "Sent Successfully." };
+    expect(await sendAll("apprise", { appriseURL: "json://target.test", title: "Title; $(id)" }, takeRun)).toEqual(
+        sent
+    );
     expect(runs).toEqual(
         textsFor("apprise").map((text) => ["-vv", "-b", text, "-t", "Title; $(id)", "--", "json://target.test", ""])
     );
-    expect(await send("apprise", { appriseURL: "json://target.test", title: "" })).toMatchObject({ ok: true });
+    expect(await send("apprise", { appriseURL: "json://target.test", title: "" })).toEqual(sent);
     takeRun();
     expect(runs.at(-1)).toEqual(["-vv", "-b", "Contract Testing", "--", "json://target.test", ""]);
     const replies = [await send("apprise", { appriseURL: "refused" }), await send("apprise", { appriseURL: "silent" })];
