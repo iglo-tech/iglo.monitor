@@ -37,11 +37,13 @@ export default {
 </script>
 
 <style lang="scss">
+@import "../assets/vars.scss";
+
 .timeslot {
     margin-top: 5px;
     display: inline-block;
     font-size: 14px;
-    background-color: rgba(255, 255, 255, 0.5);
+    background-color: white;
     border-radius: 20px;
     padding: 0 10px;
     margin-right: 5px;
@@ -52,7 +54,7 @@ export default {
 
     .dark & {
         color: white;
-        background-color: rgba(255, 255, 255, 0.1);
+        background-color: $dark-border-color;
     }
 }
 </style>

@@ -25,8 +25,14 @@ env:
     BUN_VERSION: "1.5.0"
 
 jobs:
+    # Two machines, because the end-to-end tests take half of the CPU time. Together the parts are `scripts/verify --full`.
     verify:
+        name: verify ${{ matrix.part }}
         runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                part: [--only-e2e, --without-e2e]
         steps:
             # Runner tuning (no online discard on /, delayed dirty-page
             # writeback, parallel git checkout, lighter apt-get update). Must
@@ -78,8 +84,8 @@ jobs:
                   echo "apt archive cache: $(ls ~/apt-archives | wc -l) .deb files"
 
             # The same entrypoint as the local pre-push gate, so CI checks exactly
-            # what a developer or agent ran locally.
+            # what a developer or agent ran locally, in two parts.
             - name: Verify
               env:
                   TYPECHECK_MAIN_BEFORE: ${{ github.event.before }}
-              run: scripts/verify --full
+              run: scripts/verify ${{ matrix.part }}

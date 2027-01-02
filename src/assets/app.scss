@@ -85,10 +85,6 @@ optgroup {
     border-radius: 20px;
 }
 
-.modal {
-    backdrop-filter: blur(3px);
-}
-
 .modal-content {
     border-radius: 1rem;
     box-shadow: 0 15px 70px rgba(0, 0, 0, 0.1);
@@ -606,12 +602,11 @@ $shadow-box-padding: 20px;
     margin-left: -$shadow-box-padding;
     margin-right: -$shadow-box-padding;
     z-index: 10;
-    background-color: rgba(white, 0.2);
-    backdrop-filter: blur(2px);
+    background-color: white;
     border-radius: 0 0 10px 10px;
 
     .dark & {
-        background-color: rgba($dark-header-bg, 0.9);
+        background-color: $dark-header-bg;
     }
 }
 

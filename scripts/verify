@@ -1,5 +1,5 @@
 #!/bin/sh
-# The one verification entrypoint. CI runs `scripts/verify --full`, the pre-push
+# The one verification entrypoint. CI runs both parts of `scripts/verify --full`, the pre-push
 # hook runs `scripts/verify --paths FILE`, and people and agents iterate with
 # `scripts/verify --changed`. Local and CI therefore run the same checks.
 #
@@ -7,6 +7,9 @@
 #   scripts/verify [--full]          every check: lint, typecheck and ratchet,
 #                                    frontend build, backend
 #                                    tests, end-to-end tests, compiled binary
+#   scripts/verify --only-e2e        the part of --full with the end-to-end tests
+#   scripts/verify --without-e2e     the rest of --full; CI runs the two parts on
+#                                    two machines, together they are --full
 #   scripts/verify --changed [BASE]  fast iteration: lint, typecheck, and the
 #                                    backend tests affected by changes since BASE
 #                                    (default origin/main), via `bun test --changed`
@@ -14,9 +17,10 @@
 #                                    FILE (NUL or newline delimited) need; .githooks/pre-push
 #
 # Speed: backend tests run with `bun test --parallel`; end-to-end tests run as
-# IGLO_E2E_SHARDS (default 3) Playwright shards, each with its own server; the
-# backend tests, the e2e shards, and the compiled-binary build and tests run at
-# the same time. Scratch files and test databases go to a tmpfs (/dev/shm) when
+# IGLO_E2E_SHARDS Playwright shards (by default 3 to 6, by the number of CPU
+# threads), each with its own server; the build runs next to lint and typecheck;
+# the backend tests, the e2e shards, and the compiled-binary tests run at the
+# same time. Scratch files and test databases go to a tmpfs (/dev/shm) when
 # one is writable, so SQLite fsyncs do not hit the disk.
 set -eu
 
@@ -33,11 +37,18 @@ bun=$(find_bun) || {
     exit 1
 }
 
+# The tests and the build also start plain `bun`, which has to be the same one.
+PATH="$(cd "$(dirname "$bun")" && pwd):$PATH"
+export PATH
+
 mode=full
+part=all
 paths_file=""
 base=origin/main
 case "${1:-}" in
     "" | --full) ;;
+    --only-e2e) part=e2e ;;
+    --without-e2e) part=rest ;;
     --changed)
         mode=changed
         base=${2:-origin/main}
@@ -47,7 +58,7 @@ case "${1:-}" in
         paths_file=${2:?verify: --paths needs a file that lists changed paths}
         ;;
     -h | --help)
-        sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
     *)
@@ -56,7 +67,18 @@ case "${1:-}" in
         ;;
 esac
 
-shards=${IGLO_E2E_SHARDS:-3}
+# A shard keeps almost one CPU thread busy, and next to the other tests a third of the threads is left for those.
+default_shards() {
+    threads=$(getconf _NPROCESSORS_ONLN)
+    [ "$part" = e2e ] || threads=$((threads * 2 / 3))
+    if [ "$threads" -lt 3 ]; then
+        threads=3
+    elif [ "$threads" -gt 6 ]; then
+        threads=6
+    fi
+    echo "$threads"
+}
+shards=${IGLO_E2E_SHARDS:-$(default_shards)}
 case "$shards" in
     *[!0-9]* | 0*)
         echo "verify: IGLO_E2E_SHARDS must be a whole number from 1, not '$shards'" >&2
@@ -85,6 +107,10 @@ cleanup() {
     for pid in $job_pids; do
         kill "$pid" 2>/dev/null || true
     done
+    # What still runs could write to the scratch directory, or to dist/ during the next run.
+    for pid in $job_pids; do
+        wait "$pid" 2>/dev/null || true
+    done
     rm -rf "$scratch"
     exit "$status"
 }
@@ -96,6 +122,7 @@ now() {
     date +%s
 }
 started=$(now)
+echo "verify: Bun $("$bun" --version) ($bun), $shards e2e shards"
 
 step() {
     echo ""
@@ -158,24 +185,29 @@ job() {
     log="$scratch/job-$name.log"
     (
         t0=$(now)
-        if "$@" > "$log" 2>&1; then
+        "$@" > "$log" 2>&1 &
+        child=$!
+        trap 'kill "$child" 2> /dev/null || true; wait "$child" || true; exit 143' TERM
+        if wait "$child"; then
             echo "ok $(($(now) - t0))" > "$scratch/job-$name.status"
         else
             echo "failed $(($(now) - t0))" > "$scratch/job-$name.status"
         fi
     ) &
     job_pids="$job_pids $!"
+    echo "$!" > "$scratch/job-$name.pid"
     job_names="${job_names:-} $name"
     echo "verify: started $name"
 }
 
+# Waits for the named jobs, or for all.
 wait_jobs() {
-    for pid in $job_pids; do
-        wait "$pid" || true
-    done
-    job_pids=""
+    waited=${*:-$job_names}
     failed=""
-    for name in $job_names; do
+    for name in $waited; do
+        wait "$(cat "$scratch/job-$name.pid")" || true
+    done
+    for name in $waited; do
         seconds=""
         read -r result seconds < "$scratch/job-$name.status" || result=failed
         echo ""
@@ -188,7 +220,19 @@ wait_jobs() {
             failed="$failed $name"
         fi
     done
-    job_names=""
+    # The others go on.
+    left=""
+    job_pids=""
+    for name in $job_names; do
+        case " $waited " in
+            *" $name "*) ;;
+            *)
+                left="$left $name"
+                job_pids="$job_pids $(cat "$scratch/job-$name.pid")"
+                ;;
+        esac
+    done
+    job_names=$left
     if [ -n "$failed" ]; then
         echo ""
         for name in $failed; do
@@ -273,7 +317,7 @@ e2e_tests() {
 timing_ignore=--path-ignore-patterns=**/rate-limits.test.ts
 
 binary="$root/dist/verify/iglo.monitor"
-# Job functions run inside `if`, where `set -e` does not apply: track failures.
+# `set -e` would end the function at the first failure: run every suite, and track failures.
 binary_tests() {
     binary_status=0
     CI=true IGLO_MONITOR_BINARY="$binary" "$bun" run test:notification-provider-binary || binary_status=1
@@ -338,33 +382,38 @@ no_app_tests='docs/|.*\.md$|LICENSE$|skills/|renovate\.json$|ecosystem\.config\.
 no_e2e_tests="^($no_app_tests|scripts/build/|src/(server|db)/|test/(backend|integration)-test/|test/[^/]+\.ts$)"
 no_binary_tests="^($no_app_tests|config/playwright\.config\.ts$|src/(assets|components|composables|icons|lang|layouts|mixins|pages|stores)/|src/(App\.vue|i18n\.ts|main\.ts|router\.ts|serviceWorker\.ts|util-frontend\.ts)$|test/e2e/)"
 run_binary=0
-if touches "$no_binary_tests" 1; then
+if [ "$part" != e2e ] && touches "$no_binary_tests" 1; then
     run_binary=1
 fi
 run_e2e=0
-if touches "$no_e2e_tests" 1; then
+if [ "$part" != rest ] && touches "$no_e2e_tests" 1; then
     run_e2e=1
 fi
 
-lint_and_typecheck
-
 # Tests read the frontend assets in dist/ and the SQLite template in out/.
 # The binary build generates both, so run separate builds only without it.
+# The checks leave CPU threads idle, so the build runs next to them.
 if [ "$run_binary" = 1 ]; then
-    timed "frontend and binary build" sh -c '"$1" scripts/build/build-binary.ts --outfile="$2" > /dev/null' sh "$bun" "$binary"
+    job build "$bun" scripts/build/build-binary.ts --outfile="$binary"
 else
     timed "SQLite template build" quiet "$bun" run build:kuma-db
-    timed "frontend build" sh -c '"$1" run build:frontend > /dev/null' sh "$bun"
+    job build "$bun" run build:frontend
 fi
+if [ "$part" != e2e ]; then
+    lint_and_typecheck
+fi
+wait_jobs build
 
 # The backend and end-to-end tests need the Chromium build that this Playwright version expects.
 timed "Chromium install (no-op when present)" quiet "$bun" x playwright install chromium
 
 step "tests (parallel jobs)"
-if touches "^([.]github/workflows/release[.]yml$|scripts/build/)"; then
+if [ "$part" != e2e ] && touches "^([.]github/workflows/release[.]yml$|scripts/build/)"; then
     job release env CI=true "$bun" test ./scripts/build/release.test.ts
 fi
-job backend env IGLO_TEST_COVERAGE_DIR="$scratch/coverage" "$bun" scripts/test/run-backend.ts coverage
+if [ "$part" != e2e ]; then
+    job backend env IGLO_TEST_COVERAGE_DIR="$scratch/coverage" "$bun" scripts/test/run-backend.ts coverage
+fi
 if [ "$run_e2e" = 1 ]; then
     job e2e e2e_tests
 else
@@ -378,7 +427,9 @@ fi
 
 wait_jobs
 
-timed "rate-limit tests (alone)" "$bun" scripts/test/run-backend.ts serial
+if [ "$part" != e2e ]; then
+    timed "rate-limit tests (alone)" "$bun" scripts/test/run-backend.ts serial
+fi
 if [ "$run_binary" = 1 ]; then
     timed "rate-limit tests against the binary (alone)" env IGLO_MONITOR_BINARY="$binary" "$bun" scripts/test/run-backend.ts serial
 fi

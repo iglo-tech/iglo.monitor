@@ -11,7 +11,8 @@ function runGate(
     reader = "cat",
     shards = "1",
     files: Record<string, string> = {},
-    paths: Array<string> = []
+    paths: Array<string> = [],
+    part = ""
 ) {
     const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "verify-summary-")));
     onTestFinished(() => fs.rmSync(repo, { recursive: true, force: true }));
@@ -37,7 +38,7 @@ function runGate(
     fs.writeFileSync(env.BUN_BIN, `#!/bin/sh\n${bunStub}`, { mode: 0o755 });
     expect(Bun.spawnSync(["git", "init", "-q"], { cwd: repo, env }).exitCode).toBe(0);
     fs.writeFileSync(path.join(repo, "paths"), paths.join("\n"));
-    const mode = paths.length > 0 ? "--paths paths" : "";
+    const mode = paths.length > 0 ? "--paths paths" : part;
     const command = `{ sh scripts/verify ${mode}; echo "$?" > exit-code; } | { ${reader}; }`;
     const { stdout, stderr } = Bun.spawnSync(["sh", "-c", command], { cwd: repo, env });
     const exitCode = Number(fs.readFileSync(path.join(repo, "exit-code"), "utf8"));
@@ -479,3 +480,120 @@ describe("the paths of a push choose the tests:", () => {
         30_000
     );
 });
+
+/** Every command of the gate, without the scratch directory in it. The Playwright reports are numbered by shard. */
+const commands = (part: string) => {
+    const { repo, exitCode } = runGate(
+        `echo "\${IGLO_MONITOR_BINARY:+binary }$*" | sed "s#$TMPDIR#scratch#g" >> started`,
+        "cat",
+        "2",
+        {},
+        [],
+        part
+    );
+    expect(exitCode).toBe(0);
+    const started = fs.readFileSync(path.join(repo, "started"), "utf8").replaceAll(repo, "repo");
+    return new Set(started.trim().split("\n"));
+};
+
+const isBrowserTest = (command: string) => /^(x playwright test|scripts\/test\/e2e-shards\.ts) /.test(command);
+
+/** All that the whole gate starts. A step that disappears from here is no longer checked by any run. */
+const wholeGate = [
+    "--version",
+    "binary run test:auth-security-binary --path-ignore-patterns=**/rate-limits.test.ts",
+    "binary run test:contracts-binary",
+    "binary run test:notification-provider-binary",
+    "binary scripts/test/run-backend.ts serial",
+    "binary test --parallel ./test/integration-test/server-shutdown.test.ts ./test/integration-test/failed-start.test.ts ./test/integration-test/https-listener.test.ts ./test/integration-test/configuration.test.ts",
+    "run lint",
+    "run typecheck",
+    "run typecheck:effect",
+    "run typecheck:ratchet",
+    "scripts/build/build-binary.ts --outfile=repo/dist/verify/iglo.monitor",
+    "scripts/test/e2e-shards.ts check scratch/e2e-list.json scratch/e2e-report-1.json scratch/e2e-report-2.json",
+    "scripts/test/e2e-shards.ts split scratch/e2e-list.json 2 scratch/e2e-list",
+    "scripts/test/run-backend.ts coverage",
+    "scripts/test/run-backend.ts serial",
+    "test ./scripts/build/release.test.ts",
+    "x playwright install chromium",
+    "x playwright test --config ./config/playwright.config.ts --list --forbid-only --reporter=line,json",
+    "x playwright test --config ./config/playwright.config.ts --test-list-invert scratch/e2e-list-1 --retries=2 --forbid-only --reporter=line,json",
+    "x playwright test --config ./config/playwright.config.ts --test-list-invert scratch/e2e-list-2 --retries=2 --forbid-only --reporter=line,json",
+];
+
+describe("the two parts of the gate that CI runs", () => {
+    // The end-to-end part does not need the binary, so it builds only what the binary build also makes.
+    const ownBuild = ["run build:kuma-db", "run build:frontend"];
+
+    test("start everything that the whole gate starts", () => {
+        const [full = [], browser = [], rest = []] = ["--full", "--only-e2e", "--without-e2e"].map((part) =>
+            [...commands(part)].sort()
+        );
+        expect(full).toEqual(wholeGate);
+        expect(rest).toEqual(full.filter((command) => !isBrowserTest(command)));
+        // Each part has a machine of its own, so both install the browser. The backend tests use it too.
+        const shared = ["--version", "x playwright install chromium"];
+        expect(browser).toEqual([...full.filter(isBrowserTest), ...ownBuild, ...shared].sort());
+    }, 60_000);
+
+    test("are both in the workflow", () => {
+        const workflow = Bun.YAML.parse(fs.readFileSync(path.join(projectRoot, ".github/workflows/ci.yml"), "utf8"));
+        expect(workflow).toMatchObject({
+            jobs: {
+                verify: {
+                    strategy: { "fail-fast": false, matrix: { part: ["--only-e2e", "--without-e2e"] } },
+                    steps: expect.arrayContaining([
+                        expect.objectContaining({ run: "scripts/verify ${{ matrix.part }}" }),
+                    ]),
+                },
+            },
+        });
+    });
+});
+
+test("a build that fails ends the gate before the tests, and its output is shown", () => {
+    const { exitCode, stdout, stderr } = runGate(`
+if [ "$1" = "scripts/build/build-binary.ts" ]; then
+    echo "a build error"
+    exit 1
+fi
+`);
+    expect(exitCode).toBe(1);
+    expect(stdout).toContain("a build error\n");
+    expect(stdout).not.toContain("verify: tests (parallel jobs)");
+    expect(stderr).toContain("verify: FAILED: build");
+}, 30_000);
+
+test.each([
+    ["the binary", "'scripts/build/build-binary.ts '*", []],
+    ["the frontend", "'run build:frontend'", ["src/pages/Settings.vue"]],
+])(
+    "a check that fails stops the build of %s and waits for its end",
+    (_name, build, paths) => {
+        const { repo, exitCode } = runGate(
+            `
+case "$*" in
+    ${build})
+        trap 'sleep 0.3; touch build-ended; exit 143' TERM
+        touch build-started
+        while :; do sleep 0.05; done
+        ;;
+    "run typecheck")
+        while [ ! -e build-started ]; do sleep 0.05; done
+        exit 1
+        ;;
+esac
+`,
+            "cat",
+            "1",
+            {},
+            paths
+        );
+        expect(exitCode).toBe(1);
+        // The gate writes its exit code when it has ended. Both can fall into the same tick of the file system clock.
+        const time = (file: string) => fs.statSync(path.join(repo, file), { bigint: true }).mtimeNs;
+        expect(time("exit-code")).toBeGreaterThanOrEqual(time("build-ended"));
+    },
+    30_000
+);

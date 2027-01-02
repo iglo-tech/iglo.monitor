@@ -665,7 +665,7 @@ export default {
     margin-bottom: 0.5em;
 
     &.loading {
-        filter: blur(10px);
+        opacity: 0.3;
     }
 }
 </style>

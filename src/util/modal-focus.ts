@@ -12,9 +12,11 @@ class PatientModal extends Modal {
     /** Whether the last request was to open it: false from the first request to close it, also while it is fading. */
     isWanted = false;
     private isFading = false;
+    private isOpening = false;
     private isDisposing = false;
     private readonly listeners = new AbortController();
     // Fields of Bootstrap that its types leave out.
+    declare private readonly _config: { keyboard: boolean };
     declare private readonly _dialog: HTMLElement;
     declare private readonly _backdrop: { _element: HTMLElement | null };
     declare private readonly _focustrap: { activate: () => void; deactivate: () => void };
@@ -39,12 +41,14 @@ class PatientModal extends Modal {
         };
         on("show.bs.modal", () => {
             this.isFading = true;
+            this.isOpening = true;
         });
         on("hide.bs.modal", () => {
             this.isFading = true;
         });
         on("shown.bs.modal", () => {
             this.isFading = false;
+            this.isOpening = false;
             if (this.isWanted) {
                 // Bootstrap tried it while the trap of a dialog below was active, which took the focus back.
                 this.trapFocus();
@@ -75,6 +79,20 @@ class PatientModal extends Modal {
                 }
             },
             { signal: this.listeners.signal }
+        );
+        // Bootstrap listens for Escape on the dialog, which gets the focus only after the fade. Until then the key
+        // goes to the page or the dialog below.
+        document.addEventListener(
+            "keydown",
+            (event) => {
+                if (event.key === "Escape" && this.isOpening && !element.contains(document.activeElement)) {
+                    event.stopImmediatePropagation();
+                    if (this._config.keyboard) {
+                        this.hide();
+                    }
+                }
+            },
+            { capture: true, signal: this.listeners.signal }
         );
         this.preserveChildFocus();
     }
