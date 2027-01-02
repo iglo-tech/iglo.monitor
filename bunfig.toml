@@ -1,8 +1,13 @@
 [install]
 # Keep the release-age guard expressed in Bun's seconds-based setting.
 minimumReleaseAge = 1209600
-# Allow the runtime types package to track Bun itself without waiting 14 days.
-minimumReleaseAgeExcludes = ["@types/bun"]
+# Exempt: the runtime types, which track Bun itself, and the packages the owner publishes.
+minimumReleaseAgeExcludes = [
+    "@types/bun",
+    "@igloczek/astro-bun-adapter",
+    "astro-electron",
+    "@iglo.tech/iglo.base",
+]
 
 [run]
 # Run package.json scripts with Bun instead of Node (vite, playwright, stylelint).

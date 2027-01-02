@@ -10,6 +10,10 @@
             "minimumReleaseAge": "0 days"
         },
         {
+            "matchPackageNames": ["@igloczek/astro-bun-adapter", "astro-electron", "@iglo.tech/iglo.base"],
+            "minimumReleaseAge": "0 days"
+        },
+        {
             "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
             "groupName": "non-major dependencies"
         },
