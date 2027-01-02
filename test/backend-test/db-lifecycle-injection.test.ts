@@ -1,5 +1,3 @@
-// @ts-nocheck
-
 import { dataPathsIn } from "@/server/services/data-directory";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database as BunDatabase } from "bun:sqlite";
@@ -16,6 +14,10 @@ import { KumaDatabase } from "@/server/services/kuma-database";
 import { makeDatabaseConnection } from "@/server/services/database-connection";
 import { MonitorLifecycle, MonitorLifecycleClient } from "@/server/services/monitor-lifecycle";
 import { fakeRunnerLayer } from "@/../test/monitor-checks";
+import { monitorOf } from "@/../test/monitors";
+import type { AppRuntime } from "@/server/app-runtime";
+import { DataRetention } from "@/server/jobs/clear-old-data";
+import { LoadedMonitor } from "@/server/services/monitor-runner";
 import { Sqlite } from "@/server/services/sqlite";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
@@ -24,27 +26,97 @@ import { scheduleBackgroundJobs, stopBackgroundJobs } from "@/server/jobs";
 import { incrementalVacuum } from "@/server/jobs/incremental-vacuum";
 import { databaseSocketHandler } from "@/server/socket-handlers/database-socket-handler";
 
-const sqliteRuntime = (store) => ManagedRuntime.make(Sqlite.layerFromStore(store));
+type Store = Parameters<typeof makeDatabaseConnection>[0]["store"];
+type CronClass = NonNullable<Parameters<typeof scheduleBackgroundJobs>[3]>;
+type JobCallback = ConstructorParameters<CronClass>[2];
+type Gate = ReturnType<typeof makeMaintenanceGate>;
+type Connection = ReturnType<typeof connectionTo>;
+type Copy = Parameters<typeof makeDatabaseSnapshot>[0]["copy"];
+type DataPaths = Pick<ReturnType<typeof dataPathsIn>, "sqlitePath">;
+type AppServices = ManagedRuntime.ManagedRuntime.Services<AppRuntime>;
 
-const temporaryDirectories = [];
-let scheduledJobs;
-
-function deferred() {
-    let resolve;
-    let reject;
-    const promise = new Promise((resolvePromise, rejectPromise) => {
-        resolve = resolvePromise;
-        reject = rejectPromise;
-    });
-    return { promise, resolve, reject };
+/** What stops before a snapshot and starts after it. */
+interface Users {
+    stop(): Promise<number | void>;
+    reload(): Promise<number | void>;
 }
 
-function createFakeStore({ failConnectCalls = [], failExec } = {}) {
+const unused = () => {
+    throw new Error("This test does not use it");
+};
+
+/** A store that has only these methods. */
+const storeOf = (methods: Partial<Store>): Store => ({
+    connect: unused,
+    close: unused,
+    isOpen: unused,
+    exec: unused,
+    getAll: unused,
+    getCell: unused,
+    transact: unused,
+    ...methods,
+});
+
+const sqliteRuntime = (store: Store) =>
+    ManagedRuntime.make(Layer.merge(Sqlite.layerFromStore(store), Layer.mock(DataRetention, {})));
+
+const temporaryDirectories: Array<string> = [];
+let scheduledJobs: ReturnType<typeof scheduleBackgroundJobs>;
+
+const deferred = () => Promise.withResolvers<void>();
+
+/** Keeps the callbacks of the jobs instead of running them. */
+function makeFakeCron() {
+    const callbacks = new Map<string, JobCallback>();
+    class FakeCron {
+        constructor(_interval: string, options: { name: string }, callback: JobCallback) {
+            callbacks.set(options.name, callback);
+        }
+        stop() {}
+    }
+    const run = async (name: string) => {
+        const callback = callbacks.get(name);
+        if (!callback) {
+            throw new Error(`There is no job ${name}`);
+        }
+        await callback();
+    };
+    return { FakeCron, run };
+}
+
+function requireError(error: unknown) {
+    if (!(error instanceof Error)) {
+        throw new TypeError(`This is not an error: ${String(error)}`);
+    }
+    return error;
+}
+
+/** The error of work that has to fail. */
+async function errorOf(work: Promise<void>) {
+    const error: unknown = await work.then(
+        () => null,
+        (caught: unknown) => caught
+    );
+    return requireError(error);
+}
+
+function messagesOf({ cause }: Error) {
+    if (!(cause instanceof AggregateError)) {
+        throw new TypeError(`This is not a list of errors: ${String(cause)}`);
+    }
+    return cause.errors.map((error) => requireError(error).message);
+}
+
+interface FakeStoreOptions {
+    failConnectCalls?: Array<number>;
+    failExec?: (sql: string) => Error | null;
+}
+
+function createFakeStore({ failConnectCalls = [], failExec }: FakeStoreOptions = {}) {
     let open = true;
     let connectCount = 0;
-    const calls = [];
-    return {
-        calls,
+    const calls: Array<[name: string, detail?: string | number]> = [];
+    const store = storeOf({
         exec: async (sql) => {
             calls.push(["exec", sql]);
             const error = failExec?.(sql);
@@ -67,10 +139,11 @@ function createFakeStore({ failConnectCalls = [], failExec } = {}) {
             open = true;
         },
         isOpen: () => open,
-    };
+    });
+    return { ...store, calls };
 }
 
-function createSnapshotDatabase(filePath, marker) {
+function createSnapshotDatabase(filePath: string, marker: string) {
     const db = new BunDatabase(filePath, { create: true, strict: true });
     db.run("CREATE TABLE monitor (id INTEGER PRIMARY KEY)");
     db.run('CREATE TABLE setting (id INTEGER PRIMARY KEY, "key" TEXT, value TEXT)');
@@ -79,10 +152,14 @@ function createSnapshotDatabase(filePath, marker) {
     db.close();
 }
 
-function readMarker(filePath) {
+function readMarker(filePath: string) {
     const db = new BunDatabase(filePath, { readonly: true, strict: true });
     try {
-        return db.query('SELECT value FROM setting WHERE "key" = ?').get("marker").value;
+        const row = db.query<{ value: string }, [string]>('SELECT value FROM setting WHERE "key" = ?').get("marker");
+        if (!row) {
+            throw new Error("The database has no marker");
+        }
+        return row.value;
     } finally {
         db.close();
     }
@@ -95,43 +172,65 @@ function makeMaintenanceGate() {
 }
 
 /** The same gate for a request, which waits for the maintenance of `coordinator`. */
-const gateOf = ({ runtime }: { runtime: ManagedRuntime.ManagedRuntime<DatabaseMaintenance, never> }) =>
+const gateOf = ({ runtime }: Pick<Gate, "runtime">) =>
     Layer.effect(
         DatabaseMaintenance,
         Effect.map(runtime.contextEffect, (context) => Context.get(context, DatabaseMaintenance))
     );
 
-const fromPromise = (work) => Effect.promise(async () => void (await work()));
-const usersOf = ({ stop, reload }) => ({ stop: fromPromise(stop), start: fromPromise(reload) });
+const fromPromise = (work: Users["stop"]) => Effect.promise(async () => void (await work()));
+const usersOf = ({ stop, reload }: Users) => ({ stop: fromPromise(stop), start: fromPromise(reload) });
 
-function takeSqliteSnapshot({ snapshotConnection }, { sqlitePath }, gate, users, copy) {
+function takeSqliteSnapshot(
+    { snapshotConnection }: Connection,
+    { sqlitePath }: DataPaths,
+    gate: Gate,
+    users: Users,
+    copy: Copy
+) {
     const snapshot = makeDatabaseSnapshot({ sqlitePath, connection: snapshotConnection, copy });
     return gate.runtime.runPromise(snapshot.take(usersOf(users)));
 }
 
-function restoreSqliteSnapshot({ snapshotConnection }, { sqlitePath }, gate, users) {
+function restoreSqliteSnapshot(
+    { snapshotConnection }: Connection,
+    { sqlitePath }: DataPaths,
+    gate: Gate,
+    users: Users
+) {
     const snapshot = makeDatabaseSnapshot({ sqlitePath, connection: snapshotConnection });
     return gate.runtime.runPromise(snapshot.restore(usersOf(users)));
 }
 
 /** The snapshot routes as the server has them in development. */
-const snapshotRoutes = (appRuntime, gate, store, { sqlitePath }) =>
-    makeSnapshotRoutes({
+function snapshotRoutes(
+    { services }: Awaited<ReturnType<typeof runtimeWithMonitors>>,
+    gate: Gate,
+    store: Store,
+    { sqlitePath }: DataPaths
+) {
+    // To ask for any other service of the server is a defect.
+    const context = Effect.map(Effect.all([services, gate.runtime.contextEffect]), (contexts) =>
+        Context.makeUnsafe<AppServices>(new Map(contexts.flatMap(({ mapUnsafe }) => [...mapUnsafe])))
+    );
+    return makeSnapshotRoutes({
         runtime: {
-            runPromise: (effect) =>
-                appRuntime.runPromise(
-                    Effect.flatMap(gate.runtime.contextEffect, (context) => Effect.provide(effect, context))
+            runPromise: (effect, options) =>
+                Effect.runPromise(
+                    Effect.flatMap(context, (all) => Effect.provide(effect, all)),
+                    options
                 ),
         },
-        server: {},
-        backgroundJobs: {},
+        server: { initAfterDatabaseReady: unused, jwtSecret: null, getLoadedMonitorType: unused },
+        backgroundJobs: { start: unused, stop: unused },
         store,
         sqlitePath,
         disableFrameSameOrigin: false,
     });
+}
 
 /** The connection as the runtime of the server owns it, over a store that the test watches. */
-function connectionTo(store, dataPaths) {
+function connectionTo(store: Store, dataPaths: DataPaths) {
     const connection = makeDatabaseConnection({
         store,
         sqlitePath: dataPaths.sqlitePath,
@@ -140,37 +239,63 @@ function connectionTo(store, dataPaths) {
         testMode: true,
     });
     return {
-        isOpen: () => store.isOpen(),
-        open: () => Effect.runPromise(connection.open),
+        connection,
         close: () => Effect.runPromise(connection.close),
         snapshotConnection: { isOpen: () => store.isOpen(), open: connection.open, close: connection.close },
         runtime: {
-            runPromise: (effect) => Effect.runPromise(Effect.provideService(effect, KumaDatabase, connection)),
+            runPromise: <A, E>(effect: Effect.Effect<A, E, KumaDatabase>) =>
+                Effect.runPromise(Effect.provideService(effect, KumaDatabase, connection)),
         },
     };
 }
 
-/** The runtime of the server with these monitors, all of them started. */
-async function runtimeWithMonitors(connection, monitors, io) {
+/** What the monitors get when they start. */
+interface Io {
+    readonly name: string;
+}
+
+/** A monitor that tells `watch` when it starts and stops. */
+class WatchedMonitor extends LoadedMonitor {
+    constructor(
+        id: number,
+        readonly watch: { start(monitor: WatchedMonitor, io: Io): void; stop(monitor: WatchedMonitor): void }
+    ) {
+        super(monitorOf({ id }));
+    }
+}
+
+/** The services of the server for these monitors, all of them started. */
+async function runtimeWithMonitors({ connection }: Connection, monitors: Array<WatchedMonitor>, io: Io) {
     const store = { ...createFakeStore(), getAll: async () => monitors.map(({ id }) => ({ id })) };
+    const find = (isWanted: (monitor: LoadedMonitor) => boolean) => {
+        const monitor = monitors.find(isWanted);
+        if (!monitor) {
+            throw new Error("There is no such monitor");
+        }
+        return monitor;
+    };
     const runtime = ManagedRuntime.make(
         MonitorLifecycle.layer.pipe(
             Layer.provide(Sqlite.layerFromStore(store)),
             Layer.provide(
                 fakeRunnerLayer({
-                    load: async (monitorID) => monitors.find(({ id }) => id === monitorID),
-                    start: (monitor) => monitor.start(io),
-                    stop: (monitor) => monitor.stop(),
+                    load: async (monitorID) => find(({ id }) => id === monitorID),
+                    start: async (started) => {
+                        const monitor = find((candidate) => candidate === started);
+                        monitor.watch.start(monitor, io);
+                    },
+                    stop: async (stopped) => {
+                        const monitor = find((candidate) => candidate === stopped);
+                        monitor.watch.stop(monitor);
+                    },
                 })
             )
         )
     );
     await new MonitorLifecycleClient(runtime).reload();
     return {
-        runPromise: (effect) =>
-            connection.runtime.runPromise(
-                Effect.flatMap(runtime.contextEffect, (context) => Effect.provide(effect, context))
-            ),
+        services: Effect.map(runtime.contextEffect, Context.add(KumaDatabase, connection)),
+        loaded: () => runtime.runPromise(MonitorLifecycle.use(({ loaded }) => loaded)),
     };
 }
 
@@ -191,50 +316,49 @@ afterEach(() => {
     }
 });
 
+const coordinatorOf = (gate: Partial<DatabaseMaintenance["Service"]>) =>
+    makeGate(ManagedRuntime.make(Layer.mock(DatabaseMaintenance, gate)));
+
 describe("database lifecycle wiring", () => {
     test("schedules job SQL through the coordinator without changing ordering", async () => {
-        const callbacks = new Map();
-        class FakeCron {
-            constructor(_interval, options, callback) {
-                callbacks.set(options.name, callback);
-            }
-            stop() {}
-        }
-        const sql = [];
-        const store = { exec: async (statement) => sql.push(statement) };
-        let coordinated = 0;
-        const coordinator = {
-            run: async (operation) => {
-                coordinated++;
-                return operation();
+        const { FakeCron, run } = makeFakeCron();
+        const sql: Array<string> = [];
+        const store = storeOf({
+            exec: async (statement) => {
+                sql.push(statement);
             },
-        };
+        });
+        let coordinated = 0;
+        const coordinator = coordinatorOf({
+            run: (work) =>
+                Effect.suspend(() => {
+                    coordinated++;
+                    return work;
+                }),
+        });
 
         scheduleBackgroundJobs(coordinator, "UTC", sqliteRuntime(store), FakeCron, scheduledJobs);
-        await callbacks.get("incremental-vacuum")();
+        await run("incremental-vacuum");
 
         expect(coordinated).toBe(1);
         expect(sql).toEqual(["PRAGMA incremental_vacuum(200)", "PRAGMA wal_checkpoint(PASSIVE)"]);
     });
 
     test("schedules in-process Bun cron jobs that can be stopped", () => {
-        const store = { exec: async () => {} };
-        const coordinator = {
-            run: async (operation) => operation(),
-            maintain: async (operation) => operation(),
-        };
+        const store = storeOf({ exec: async () => {} });
+        const coordinator = coordinatorOf({ run: (work) => work, maintain: (work) => work });
 
         scheduledJobs = scheduleBackgroundJobs(coordinator, "UTC", sqliteRuntime(store));
         expect(scheduledJobs).toHaveLength(2);
-        expect(typeof scheduledJobs[0].stop).toBe("function");
+        expect(typeof scheduledJobs[0]?.stop).toBe("function");
         stopBackgroundJobs(scheduledJobs);
         expect(scheduledJobs).toHaveLength(0);
     });
 
     test("a job that was registered stops if the next one cannot be", () => {
-        const events = [];
+        const events: Array<string> = [];
         class LimitedCron {
-            constructor(_interval, { name }) {
+            constructor(_interval: string, { name }: { name: string }) {
                 if (events.length === 1) {
                     throw new Error("no second job");
                 }
@@ -245,53 +369,69 @@ describe("database lifecycle wiring", () => {
                 events.push("stop");
             }
         }
-        expect(() => scheduleBackgroundJobs(null, "UTC", null, LimitedCron)).toThrow("no second job");
+        expect(() => scheduleBackgroundJobs(coordinatorOf({}), "UTC", sqliteRuntime(storeOf({})), LimitedCron)).toThrow(
+            "no second job"
+        );
         expect(events).toEqual(["start clear-old-data", "stop"]);
     });
 
     test("wires the database socket handler to its injected store", async () => {
-        const handlers = {};
+        const handlers = new Map<string, (...args: Array<unknown>) => Promise<void>>();
         const socket = {
             userID: 1,
-            on: (event, handler) => {
-                handlers[event] = handler;
+            on: (event: string, handler: (...args: Array<unknown>) => Promise<void>) => {
+                handlers.set(event, handler);
             },
         };
-        const sql = [];
-        const store = { exec: async (statement) => sql.push(statement) };
+        const sql: Array<string> = [];
+        const store = storeOf({
+            exec: async (statement) => {
+                sql.push(statement);
+            },
+        });
         databaseSocketHandler(socket, connectionTo(store, { sqlitePath: "unused" }).runtime);
-        let response;
+        const shrink = handlers.get("shrinkDatabase");
+        if (!shrink) {
+            throw new Error("Nothing handles shrinkDatabase");
+        }
+        let response: unknown;
 
-        await handlers.shrinkDatabase((result) => {
+        await shrink((result: unknown) => {
             response = result;
         });
 
-        expect(response.ok).toBe(true);
+        expect(response).toHaveProperty("ok", true);
         expect(sql).toEqual(["VACUUM"]);
     });
 
     test("wires HTTP dispatch through the coordinator", async () => {
-        const calls = [];
-        const record = (name) => (work) =>
-            Effect.suspend(() => {
-                calls.push(name);
-                return work;
-            });
+        const calls: Array<string> = [];
+        const record =
+            (name: string) =>
+            <A, E, R>(work: Effect.Effect<A, E, R>) =>
+                Effect.suspend(() => {
+                    calls.push(name);
+                    return work;
+                });
         const gate = Layer.mock(DatabaseMaintenance, { run: record("run"), maintain: record("maintain") });
         const fetchHandler = answerWith({ gate });
         const response = await fetchHandler(new Request("http://localhost/"));
 
-        expect(response.status).toBe(302);
+        expect(response?.status).toBe(302);
         expect(calls).toEqual(["run"]);
     });
 
     test("closes through the injected store after checkpointing WAL", async () => {
-        const calls = [];
-        const store = {
-            exec: async (sql) => calls.push(["exec", sql]),
-            close: async () => calls.push(["close"]),
+        const calls: Array<Array<string>> = [];
+        const store = storeOf({
+            exec: async (sql) => {
+                calls.push(["exec", sql]);
+            },
+            close: async () => {
+                calls.push(["close"]);
+            },
             isOpen: () => true,
-        };
+        });
 
         await connectionTo(store, { sqlitePath: "unused" }).close();
 
@@ -299,10 +439,12 @@ describe("database lifecycle wiring", () => {
     });
 
     test("keeps incremental vacuum and WAL checkpoint ordering on the injected store", async () => {
-        const calls = [];
-        const store = {
-            exec: async (sql) => calls.push(sql),
-        };
+        const calls: Array<string> = [];
+        const store = storeOf({
+            exec: async (sql) => {
+                calls.push(sql);
+            },
+        });
 
         await sqliteRuntime(store).runPromise(incrementalVacuum);
 
@@ -317,13 +459,7 @@ describe("database maintenance coordination", () => {
         fs.writeFileSync(databasePath, "database");
         const store = createFakeStore();
         const coordinator = makeMaintenanceGate();
-        const callbacks = new Map();
-        class FakeCron {
-            constructor(_interval, options, callback) {
-                callbacks.set(options.name, callback);
-            }
-            stop() {}
-        }
+        const { FakeCron, run } = makeFakeCron();
         const activeStarted = deferred();
         const releaseActive = deferred();
         const copyStarted = deferred();
@@ -341,7 +477,7 @@ describe("database maintenance coordination", () => {
         scheduleBackgroundJobs(coordinator, "UTC", sqliteRuntime(store), FakeCron, scheduledJobs);
         const fetchHandler = answerWith({ gate: gateOf(coordinator) });
 
-        const active = callbacks.get("incremental-vacuum")();
+        const active = run("incremental-vacuum");
         await activeStarted.promise;
         const snapshot = takeSqliteSnapshot(
             connectionTo(store, dataPaths),
@@ -370,7 +506,7 @@ describe("database maintenance coordination", () => {
 
         releaseCopy.resolve();
         const [, , response] = await Promise.all([active, snapshot, newWork]);
-        expect(response.status).toBe(302);
+        expect(response?.status).toBe(302);
     });
 
     test("take copy failure reconnects the same store and resumes gated work", async () => {
@@ -379,7 +515,7 @@ describe("database maintenance coordination", () => {
         fs.writeFileSync(databasePath, "database");
         const store = createFakeStore();
         const coordinator = makeMaintenanceGate();
-        const runtimeCalls = [];
+        const runtimeCalls: Array<string> = [];
 
         await expect(
             takeSqliteSnapshot(
@@ -411,7 +547,7 @@ describe("database maintenance coordination", () => {
             const coordinator = makeMaintenanceGate();
             const monitorStarted = deferred();
             const releaseMonitor = deferred();
-            const events = [];
+            const events: Array<string> = [];
             const activeMonitor = (async () => {
                 events.push("monitor-start");
                 monitorStarted.resolve();
@@ -419,12 +555,12 @@ describe("database maintenance coordination", () => {
                 events.push("monitor-write");
                 await store.exec("INSERT INTO heartbeat");
             })();
-            const originalClose = store.close.bind(store);
+            const originalClose = store.close;
             store.close = async () => {
                 events.push("close");
                 await originalClose();
             };
-            const originalConnect = store.connect.bind(store);
+            const originalConnect = store.connect;
             store.connect = async (options) => {
                 events.push("connect");
                 await originalConnect(options);
@@ -453,7 +589,7 @@ describe("database maintenance coordination", () => {
                 }
             ).then(
                 () => null,
-                (error) => error
+                (error: unknown) => error
             );
 
             await Bun.sleep(0);
@@ -463,7 +599,7 @@ describe("database maintenance coordination", () => {
 
             if (copyFails) {
                 expect(error).toBeInstanceOf(Error);
-                expect(error.message).toBe("Unable to copy SQLite DB.");
+                expect(error).toHaveProperty("message", "Unable to copy SQLite DB.");
             } else {
                 expect(error).toBeNull();
             }
@@ -488,7 +624,7 @@ describe("database maintenance coordination", () => {
         createSnapshotDatabase(`${databasePath}.e2e-snapshot`, "snapshot");
         const store = createFakeStore();
         const coordinator = makeMaintenanceGate();
-        const runtimeCalls = [];
+        const runtimeCalls: Array<string> = [];
 
         await restoreSqliteSnapshot(connectionTo(store, dataPaths), dataPaths, coordinator, {
             stop: async () => runtimeCalls.push("stop"),
@@ -508,7 +644,7 @@ describe("database maintenance coordination", () => {
         createSnapshotDatabase(`${databasePath}.e2e-snapshot`, "snapshot");
         const store = createFakeStore({ failConnectCalls: [1] });
         const coordinator = makeMaintenanceGate();
-        const runtimeCalls = [];
+        const runtimeCalls: Array<string> = [];
 
         await expect(
             restoreSqliteSnapshot(connectionTo(store, dataPaths), dataPaths, coordinator, {
@@ -529,26 +665,25 @@ describe("database maintenance coordination", () => {
         fs.writeFileSync(dataPaths.sqlitePath, "database");
         const store = createFakeStore({ failConnectCalls: [1] });
         const coordinator = makeMaintenanceGate();
-        const runtimeCalls = [];
+        const runtimeCalls: Array<string> = [];
 
-        const error = await takeSqliteSnapshot(
-            connectionTo(store, dataPaths),
-            dataPaths,
-            coordinator,
-            {
-                stop: async () => runtimeCalls.push("stop"),
-                reload: async () => runtimeCalls.push("reload"),
-            },
-            () => {
-                throw new Error("copy failed");
-            }
-        ).catch((caught) => caught);
+        const error = await errorOf(
+            takeSqliteSnapshot(
+                connectionTo(store, dataPaths),
+                dataPaths,
+                coordinator,
+                {
+                    stop: async () => runtimeCalls.push("stop"),
+                    reload: async () => runtimeCalls.push("reload"),
+                },
+                () => {
+                    throw new Error("copy failed");
+                }
+            )
+        );
 
         expect(error.message).toBe("Snapshot copy and recovery failed");
-        expect(error.cause.errors.map(({ message }) => message)).toEqual([
-            "Unable to copy SQLite DB.",
-            expect.stringContaining("connect failed 1"),
-        ]);
+        expect(messagesOf(error)).toEqual(["Unable to copy SQLite DB.", expect.stringContaining("connect failed 1")]);
         expect(runtimeCalls).toEqual(["stop"]);
         expect(await coordinator.run(() => "resumed")).toBe("resumed");
     });
@@ -564,8 +699,8 @@ describe("database maintenance coordination", () => {
         const snapshot = makeDatabaseSnapshot({ sqlitePath, connection: snapshotConnection });
         let starts = 0;
 
-        const error = await coordinator.runtime
-            .runPromise(
+        const error = await errorOf(
+            coordinator.runtime.runPromise(
                 snapshot.restore({
                     stop: Effect.void,
                     start: Effect.suspend(() => {
@@ -574,10 +709,10 @@ describe("database maintenance coordination", () => {
                     }),
                 })
             )
-            .catch((caught: unknown) => caught);
+        );
 
         expect(error.message).toBe("Snapshot restore and recovery failed");
-        expect(error.cause.errors.map(({ message }) => message)).toEqual(["start failed 1", "start failed 2"]);
+        expect(messagesOf(error)).toEqual(["start failed 1", "start failed 2"]);
         expect(readMarker(sqlitePath)).toBe("current");
         expect(store.isOpen()).toBe(true);
         expect(fs.readdirSync(path.dirname(sqlitePath)).filter((name) => /restore|backup/.test(name))).toEqual([]);
@@ -595,12 +730,14 @@ describe("database maintenance coordination", () => {
             failExec: (sql) => (sql === "PRAGMA wal_checkpoint(TRUNCATE)" ? checkpointError : null),
         });
         const coordinator = makeMaintenanceGate();
-        const runtimeCalls = [];
+        const runtimeCalls: Array<string> = [];
 
-        const error = await restoreSqliteSnapshot(connectionTo(store, dataPaths), dataPaths, coordinator, {
-            stop: async () => runtimeCalls.push("stop"),
-            reload: async () => runtimeCalls.push("reload"),
-        }).catch((caught) => caught);
+        const error = await errorOf(
+            restoreSqliteSnapshot(connectionTo(store, dataPaths), dataPaths, coordinator, {
+                stop: async () => runtimeCalls.push("stop"),
+                reload: async () => runtimeCalls.push("reload"),
+            })
+        );
 
         expect(error.cause).toBe(checkpointError);
         expect(readMarker(databasePath)).toBe("current");
@@ -618,7 +755,7 @@ describe("database maintenance coordination", () => {
         const coordinator = makeMaintenanceGate();
         const copyStarted = deferred();
         const releaseCopy = deferred();
-        const events = [];
+        const events: Array<string> = [];
 
         const take = takeSqliteSnapshot(
             connectionTo(store, dataPaths),
@@ -667,31 +804,29 @@ describe("database maintenance coordination", () => {
 
             const store = createFakeStore();
             const coordinator = makeMaintenanceGate();
-            const calls = [];
-            const io = {};
-            const runningMonitor = {
-                id: 1,
-                isStop: false,
-                async stop() {
-                    calls.push(["stop", this]);
-                    this.isStop = true;
+            const calls: Array<Array<unknown>> = [];
+            const io = { name: "io" };
+            const runningMonitor = new WatchedMonitor(1, {
+                stop(monitor) {
+                    calls.push(["stop", monitor]);
+                    monitor.isStop = true;
                 },
-                async start(runtimeIO) {
-                    calls.push(["start", this, runtimeIO]);
-                    this.isStop = false;
+                start(monitor, runtimeIO) {
+                    calls.push(["start", monitor, runtimeIO]);
+                    monitor.isStop = false;
                 },
-            };
-            const pausedMonitor = {
-                id: 2,
-                isStop: true,
-                async stop() {
-                    calls.push(["paused-stop", this]);
+            });
+            runningMonitor.isStop = false;
+            const pausedMonitor = new WatchedMonitor(2, {
+                stop(monitor) {
+                    calls.push(["paused-stop", monitor]);
                 },
-                async start() {
-                    calls.push(["paused-start", this]);
-                    this.isStop = false;
+                start(monitor) {
+                    calls.push(["paused-start", monitor]);
+                    monitor.isStop = false;
                 },
-            };
+            });
+            pausedMonitor.isStop = true;
             const appRuntime = await runtimeWithMonitors(
                 connectionTo(store, dataPaths),
                 [runningMonitor, pausedMonitor],
@@ -708,17 +843,14 @@ describe("database maintenance coordination", () => {
             if (copyFails) {
                 await expect(request).rejects.toThrow("Unable to copy SQLite DB.");
             } else {
-                expect((await request).status).toBe(200);
+                expect((await request)?.status).toBe(200);
             }
 
             expect(calls).toEqual([
                 ["stop", runningMonitor],
                 ["start", runningMonitor, io],
             ]);
-            expect(await appRuntime.runPromise(MonitorLifecycle.use(({ loaded }) => loaded))).toEqual([
-                runningMonitor,
-                pausedMonitor,
-            ]);
+            expect(await appRuntime.loaded()).toEqual([runningMonitor, pausedMonitor]);
             expect(runningMonitor.isStop).toBe(false);
             expect(pausedMonitor.isStop).toBe(true);
             expect(store.isOpen()).toBe(true);
@@ -731,20 +863,19 @@ describe("database maintenance coordination", () => {
         fs.writeFileSync(databasePath, "database");
         const store = createFakeStore();
         const coordinator = makeMaintenanceGate();
-        const runtimeCalls = [];
-        const io = {};
-        const monitor = {
-            id: 1,
-            stop: async function () {
+        const runtimeCalls: Array<string> = [];
+        const io = { name: "io" };
+        const watched = new WatchedMonitor(1, {
+            stop(monitor) {
                 runtimeCalls.push("stop");
-                this.isStop = true;
+                monitor.isStop = true;
             },
-            start: async function (runtimeIO) {
+            start(monitor, runtimeIO) {
                 runtimeCalls.push(runtimeIO === io ? "start" : "wrong-io");
-                this.isStop = false;
+                monitor.isStop = false;
             },
-        };
-        const appRuntime = await runtimeWithMonitors(connectionTo(store, dataPaths), [monitor], io);
+        });
+        const appRuntime = await runtimeWithMonitors(connectionTo(store, dataPaths), [watched], io);
         runtimeCalls.length = 0;
         const fetchHandler = answerWith({
             gate: gateOf(coordinator),
@@ -758,7 +889,7 @@ describe("database maintenance coordination", () => {
             }),
         ]);
 
-        expect(response.status).toBe(200);
+        expect(response?.status).toBe(200);
         expect(store.isOpen()).toBe(true);
         expect(runtimeCalls).toEqual(["stop", "start"]);
     });

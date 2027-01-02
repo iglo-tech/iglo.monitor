@@ -1,5 +1,3 @@
-// @ts-nocheck
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database as BunDatabase } from "bun:sqlite";
 import dgram from "node:dgram";
@@ -8,6 +6,8 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { number, record, string } from "@/../test/integration-test/contracts/harness";
+import type { Fields, Json } from "@/../test/integration-test/contracts/harness";
 import { launchServer } from "@/../test/integration-test/server-process";
 import { chromium } from "playwright-core";
 import { MAX_INTERVAL_SECOND } from "@/constants";
@@ -19,74 +19,117 @@ const standaloneBinary = process.env.IGLO_MONITOR_STANDALONE_BINARY === "1";
 const browserExecutable = "chromium";
 const credentials = { username: "monitor-test", password: "monitor-test-password" };
 
-let appServer;
-let appProcess;
-let appPort;
-let dataDir;
-let proxyServer;
-let envProxyServer;
-let envProxyUrl;
-let targetServer;
-let targetUrl;
-let realtime;
-let targetBarrier;
+interface TargetRequest {
+    url: string | undefined;
+    method: string | undefined;
+    body: string;
+    authorization: string | undefined;
+    proxyAuthorization: string | Array<string> | undefined;
+    contentType: string | undefined;
+    lifecycleHeader: string | Array<string> | undefined;
+}
+
+let appServer: ReturnType<typeof launchServer> | undefined;
+let appPort = 0;
+let dataDir = "";
+let envProxyUrl = "";
+let targetUrl = "";
+let connection: Awaited<ReturnType<typeof connectRealtime>> | null = null;
+let targetBarrier: ReturnType<typeof armTargetBarrier> | null = null;
 let appNoProxy = "";
-const proxyRequests = [];
-const envProxyRequests = [];
-const targetRequests = [];
-const appLogs = [];
-let standaloneDir;
-let standaloneBinaryPath;
+const proxyRequests: Array<{ url: string; proxyAuthorization: string | null }> = [];
+const envProxyRequests: Array<string | undefined> = [];
+const targetRequests: Array<TargetRequest> = [];
+const appLogs: Array<string> = [];
+const targetServer = startTargetServer();
+const proxyServer = startProxyServer();
+const envProxyServer = startRejectingEnvProxyServer();
+let standaloneDir: string | undefined;
+let standaloneBinaryPath: string | undefined;
 const parentProxyEnv = Object.fromEntries(
     ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"].map((name) => [name, process.env[name]])
 );
 
-function withTimeout(promise, timeout, message) {
-    let timeoutID;
+/** The connection that is open now. A restart replaces it. */
+const realtime = {
+    get events() {
+        return connected().events;
+    },
+    mark: () => connected().mark(),
+    request: (event: string, ...args: Array<unknown>) => connected().request(event, ...args),
+    waitFor: (event: string, predicate: (args: Array<Json>) => boolean, after?: number, timeout?: number) =>
+        connected().waitFor(event, predicate, after, timeout),
+};
+
+function connected() {
+    if (!connection) {
+        throw new Error("The test is not connected to iglo.monitor");
+    }
+    return connection;
+}
+
+function appPID() {
+    if (!appServer) {
+        throw new Error("iglo.monitor was not started");
+    }
+    return appServer.child.pid;
+}
+
+function appRuns() {
+    return appServer?.child.exitCode === null;
+}
+
+function withTimeout<T>(promise: Promise<T>, timeout: number, message: string) {
+    let timeoutID: Timer | undefined;
     return Promise.race([
         promise,
-        new Promise((_, reject) => {
+        new Promise<never>((_, reject) => {
             timeoutID = setTimeout(() => reject(new Error(message)), timeout);
         }),
     ]).finally(() => clearTimeout(timeoutID));
 }
 
-function listen(server) {
-    return new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+function listen(server: net.Server) {
+    return new Promise<void>((resolve) => {
+        server.listen(0, "127.0.0.1", () => resolve());
+    });
 }
 
-function closeServer(server) {
-    if (!server?.listening) {
-        return Promise.resolve();
+function portOf(server: net.Server) {
+    const address = server.address();
+    if (address === null || typeof address === "string") {
+        throw new TypeError("The server has no port");
     }
-    return new Promise((resolve) => server.close(resolve));
+    return address.port;
+}
+
+async function closeServer(server: net.Server) {
+    if (server.listening) {
+        await new Promise<void>((resolve) => {
+            server.close(() => resolve());
+        });
+    }
 }
 
 async function createHangingTcpServer() {
-    let requestArrived;
-    let socketClosed;
-    const arrived = new Promise((resolve) => {
-        requestArrived = resolve;
-    });
-    const closed = new Promise((resolve) => {
-        socketClosed = resolve;
-    });
-    const sockets = new Set();
+    const arrived = Promise.withResolvers<void>();
+    const closed = Promise.withResolvers<void>();
+    const sockets = new Set<net.Socket>();
     const server = net.createServer((socket) => {
         sockets.add(socket);
-        requestArrived();
+        arrived.resolve();
         // A socket that nobody reads does not notice that the client closed it.
         socket.resume();
         socket.on("close", () => {
             sockets.delete(socket);
-            socketClosed();
+            closed.resolve();
         });
     });
     await listen(server);
     return {
-        port: server.address().port,
-        requestArrived: arrived,
-        socketClosed: closed,
+        port: portOf(server),
+        requestArrived: arrived.promise,
+        socketClosed: closed.promise,
         destroySockets() {
             for (const socket of sockets) {
                 socket.destroy();
@@ -100,31 +143,33 @@ async function createHangingTcpServer() {
 }
 
 async function createHangingUdpServer() {
-    let requestArrived;
-    const arrived = new Promise((resolve) => {
-        requestArrived = resolve;
-    });
+    const arrived = Promise.withResolvers<{ message: Buffer; sender: dgram.RemoteInfo }>();
     const server = dgram.createSocket("udp4");
-    const requests = [];
+    const requests: Array<string> = [];
     server.on("message", (message, sender) => {
         requests.push(message.toString("hex"));
-        requestArrived({ message, sender });
+        arrived.resolve({ message, sender });
     });
-    await new Promise((resolve) => server.bind(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => {
+        server.bind(0, "127.0.0.1", resolve);
+    });
     return {
         port: server.address().port,
-        requestArrived: arrived,
+        requestArrived: arrived.promise,
         requests,
         /** Turns the SNMP request into its own answer, with an empty value. */
         async answerSnmp() {
-            const { message, sender } = await arrived;
+            const { message, sender } = await arrived.promise;
             const answer = Buffer.from(message);
             const type = answer.indexOf("public") + "public".length;
             expect(answer[type]).toBe(0xa0);
             answer[type] = 0xa2;
             server.send(answer, sender.port, sender.address);
         },
-        close: () => new Promise((resolve) => server.close(resolve)),
+        close: () =>
+            new Promise<void>((resolve) => {
+                server.close(resolve);
+            }),
     };
 }
 
@@ -139,12 +184,16 @@ function processTable() {
     return Buffer.from(result.stdout)
         .toString()
         .split("\n")
-        .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/))
-        .filter(Boolean)
-        .map((match) => ({ pid: Number(match[1]), ppid: Number(match[2]), pgid: Number(match[3]), command: match[4] }));
+        .flatMap((line) => [...line.trim().matchAll(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/g)])
+        .map(([, pid, ppid, pgid, command = ""]) => ({
+            pid: Number(pid),
+            ppid: Number(ppid),
+            pgid: Number(pgid),
+            command,
+        }));
 }
 
-function descendantProcesses(parentPID) {
+function descendantProcesses(parentPID: number) {
     const rows = processTable();
     const descendants = new Set([parentPID]);
     let changed = true;
@@ -172,7 +221,7 @@ function preparePendingBrowserWrapper() {
     return { executable, pidFile };
 }
 
-async function pendingBrowserProcesses(pidFile) {
+async function pendingBrowserProcesses(pidFile: string) {
     await withTimeout(
         (async () => {
             while (!fs.existsSync(pidFile) || fs.readFileSync(pidFile, "utf8").trim().split("\n").length < 3) {
@@ -190,13 +239,13 @@ async function pendingBrowserProcesses(pidFile) {
     return { processGroup, pids };
 }
 
-function processGroupSurvives(processGroup) {
+function processGroupSurvives(processGroup: number) {
     return processTable().some((process) => process.pgid === processGroup);
 }
 
 function startTargetServer() {
     return http.createServer((req, res) => {
-        const chunks = [];
+        const chunks: Array<Buffer> = [];
         req.on("data", (chunk) => chunks.push(chunk));
         req.on("end", async () => {
             const body = Buffer.concat(chunks).toString();
@@ -256,23 +305,23 @@ function startTargetServer() {
 }
 
 function armTargetBarrier() {
-    let arrive;
-    let release;
-    const arrived = new Promise((resolve) => {
-        arrive = resolve;
-    });
-    const wait = new Promise((resolve) => {
-        release = resolve;
-    });
-    targetBarrier = { arrive, arrived, release, wait };
-    return targetBarrier;
+    const arrival = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const barrier = {
+        arrive: arrival.resolve,
+        arrived: arrival.promise,
+        release: release.resolve,
+        wait: release.promise,
+    };
+    targetBarrier = barrier;
+    return barrier;
 }
 
 function startProxyServer() {
     return http.createServer((req, res) => {
         let target;
         try {
-            target = new URL(req.url);
+            target = new URL(req.url ?? "");
         } catch {
             res.writeHead(400);
             res.end("absolute proxy URL required");
@@ -289,10 +338,10 @@ function startProxyServer() {
             return;
         }
 
-        const chunks = [];
+        const chunks: Array<Buffer> = [];
         req.on("data", (chunk) => chunks.push(chunk));
         req.on("end", async () => {
-            const headers = new Headers(req.headers);
+            const headers = new Headers(Object.entries(req.headers).map(([name, value]) => [name, String(value)]));
             headers.delete("host");
             headers.delete("proxy-connection");
             headers.delete("proxy-authorization");
@@ -343,14 +392,14 @@ async function startApp() {
         },
         onOutput: (text) => appLogs.push(text),
     });
-    appProcess = appServer.child;
     appPort = await appServer.listening();
 }
 
 async function stopApp() {
-    realtime?.close();
-    realtime = null;
-    if (!appProcess || appProcess.exitCode !== null) {
+    connection?.close();
+    connection = null;
+    const appProcess = appServer?.child;
+    if (!appServer || !appProcess || appProcess.exitCode !== null) {
         return;
     }
     appProcess.kill("SIGTERM");
@@ -365,17 +414,21 @@ async function stopApp() {
 
 async function connectRealtime() {
     const socket = new WebSocket(`ws://127.0.0.1:${appPort}/ws`);
-    const callbacks = new Map();
-    const events = [];
-    const waiters = new Set();
+    const callbacks = new Map<Json, { resolve: (reply: Json) => void; reject: (error: Error) => void }>();
+    const events: Array<{ event: Json; args: Array<Json> }> = [];
+    const waiters = new Set<{
+        event: string;
+        predicate: (args: Array<Json>) => boolean;
+        resolve: (args: Array<Json>) => void;
+    }>();
     let nextID = 1;
 
-    const ready = new Promise((resolve, reject) => {
+    const ready = new Promise<void>((resolve, reject) => {
         socket.addEventListener("error", () => reject(new Error("WebSocket connection failed")), { once: true });
         socket.addEventListener("message", (event) => {
-            const message = JSON.parse(String(event.data));
+            const message = record(JSON.parse(String(event.data)));
             if (message.type === "event") {
-                const item = { event: message.event, args: message.args || [] };
+                const item = { event: message.event, args: list(message.args || []) };
                 events.push(item);
                 for (const waiter of waiters) {
                     if (waiter.event === item.event && waiter.predicate(item.args)) {
@@ -390,9 +443,11 @@ async function connectRealtime() {
                 const callback = callbacks.get(message.id);
                 if (callback) {
                     callbacks.delete(message.id);
-                    message.type === "error"
-                        ? callback.reject(new Error(message.message))
-                        : callback.resolve(message.args?.[0]);
+                    if (message.type === "error") {
+                        callback.reject(new Error(String(message.message)));
+                    } else {
+                        callback.resolve(list(message.args || [])[0]);
+                    }
                 }
             }
         });
@@ -403,25 +458,36 @@ async function connectRealtime() {
         events,
         close: () => socket.close(),
         mark: () => events.length,
-        request(event, ...args) {
+        request(event: string, ...args: Array<unknown>) {
             const id = String(nextID++);
-            const reply = new Promise((resolve, reject) => callbacks.set(id, { resolve, reject }));
+            const reply = new Promise<Json>((resolve, reject) => {
+                callbacks.set(id, { resolve, reject });
+            });
             socket.send(JSON.stringify({ type: "event", event, args, id }));
-            return withTimeout(reply, 10_000, `No reply for WebSocket event ${event}`);
+            return withTimeout(reply, 10_000, `No reply for WebSocket event ${event}`).then(record);
         },
-        waitFor(event, predicate, after = 0, timeout = 10_000) {
+        waitFor(event: string, predicate: (args: Array<Json>) => boolean, after = 0, timeout = 10_000) {
             const found = events.slice(after).find((item) => item.event === event && predicate(item.args));
             if (found) {
                 return Promise.resolve(found.args);
             }
-            const pending = new Promise((resolve) => waiters.add({ event, predicate, resolve }));
+            const pending = new Promise<Array<Json>>((resolve) => {
+                waiters.add({ event, predicate, resolve });
+            });
             return withTimeout(pending, timeout, `No matching WebSocket event ${event}`);
         },
     };
 }
 
+function list(value: Json) {
+    if (!Array.isArray(value)) {
+        throw new TypeError(`Expected an array, got ${JSON.stringify(value)}`);
+    }
+    return value;
+}
+
 async function login({ setup = false } = {}) {
-    realtime = await connectRealtime();
+    connection = await connectRealtime();
     if (setup) {
         expect((await realtime.request("setup", credentials.username, credentials.password)).ok).toBe(true);
     }
@@ -436,7 +502,7 @@ async function login({ setup = false } = {}) {
     ).toBe(true);
 }
 
-async function restartApp(noProxy) {
+async function restartApp(noProxy: string) {
     await stopApp();
     appNoProxy = noProxy;
     await startApp();
@@ -444,23 +510,36 @@ async function restartApp(noProxy) {
 }
 
 async function reconnectAndGetProxyList() {
-    realtime?.close();
-    realtime = null;
+    connection?.close();
+    connection = null;
     await login();
-    return realtime.events.filter((item) => item.event === "proxyList").at(-1)?.args?.[0] ?? [];
+    const proxies = realtime.events.filter((item) => item.event === "proxyList").at(-1)?.args[0] ?? [];
+    return list(proxies).map(record);
 }
 
-function updateMonitorAssignment(monitorID, proxyID, { ignoreTls = false } = {}) {
+function proxyIn(proxies: Array<Fields>, id: Json) {
+    return record(proxies.find((proxy) => proxy.id === id));
+}
+
+async function monitorOf(monitorID: Json) {
+    return record((await realtime.request("getMonitor", monitorID)).monitor);
+}
+
+function updateMonitorAssignment(monitorID: Json, proxyID: number | null, { ignoreTls = false } = {}) {
     const db = new BunDatabase(path.join(dataDir, "kuma.db"), { strict: true });
     try {
         db.exec("PRAGMA foreign_keys = OFF");
-        db.run("UPDATE monitor SET proxy_id = ?, ignore_tls = ? WHERE id = ?", [proxyID, ignoreTls ? 1 : 0, monitorID]);
+        db.run("UPDATE monitor SET proxy_id = ?, ignore_tls = ? WHERE id = ?", [
+            proxyID,
+            ignoreTls ? 1 : 0,
+            number(monitorID),
+        ]);
     } finally {
         db.close();
     }
 }
 
-function queryMonitorStorage(monitorID) {
+function queryMonitorStorage(monitorID: Json) {
     const db = new BunDatabase(path.join(dataDir, "kuma.db"), { readonly: true, strict: true });
     try {
         return db
@@ -473,7 +552,7 @@ function queryMonitorStorage(monitorID) {
                         port, typeof(port) AS port_type
                  FROM monitor WHERE id = ?`
             )
-            .get(monitorID);
+            .get(number(monitorID));
     } finally {
         db.close();
     }
@@ -482,44 +561,45 @@ function queryMonitorStorage(monitorID) {
 function countMonitors() {
     const db = new BunDatabase(path.join(dataDir, "kuma.db"), { readonly: true, strict: true });
     try {
-        return db.query("SELECT COUNT(*) AS count FROM monitor").get().count;
+        return record(db.query("SELECT COUNT(*) AS count FROM monitor").get()).count;
     } finally {
         db.close();
     }
 }
 
-function queryScreenshotDelay(monitorID) {
+function queryScreenshotDelay(monitorID: Json) {
     const db = new BunDatabase(path.join(dataDir, "kuma.db"), { readonly: true, strict: true });
     try {
-        return db.query("SELECT screenshot_delay FROM monitor WHERE id = ?").get(monitorID)?.screenshot_delay;
+        return record(db.query("SELECT screenshot_delay FROM monitor WHERE id = ?").get(number(monitorID)))
+            .screenshot_delay;
     } finally {
         db.close();
     }
 }
 
-function updateMonitorStorage(monitorID, values) {
+function updateMonitorStorage(monitorID: Json, values: Record<string, string | number>) {
     const db = new BunDatabase(path.join(dataDir, "kuma.db"), { strict: true });
     try {
         const assignments = Object.keys(values)
             .map((column) => `"${column}" = ?`)
             .join(", ");
-        db.run(`UPDATE monitor SET ${assignments} WHERE id = ?`, [...Object.values(values), monitorID]);
+        db.run(`UPDATE monitor SET ${assignments} WHERE id = ?`, [...Object.values(values), number(monitorID)]);
     } finally {
         db.close();
     }
 }
 
-function insertForeignProxy(port) {
+function insertForeignProxy(port: number) {
     const db = new BunDatabase(path.join(dataDir, "kuma.db"), { strict: true });
     try {
         db.run("INSERT OR IGNORE INTO user (username, password, active) VALUES (?, ?, 1)", [
             "foreign-proxy-owner",
             "not-used",
         ]);
-        const userID = db.query("SELECT id FROM user WHERE username = ?").get("foreign-proxy-owner").id;
+        const owner = record(db.query("SELECT id FROM user WHERE username = ?").get("foreign-proxy-owner"));
         const proxy = db.run(
             "INSERT INTO proxy (user_id, protocol, host, port, auth, username, password, active, `default`) VALUES (?, 'http', '127.0.0.1', ?, 1, ?, ?, 1, 0)",
-            [userID, port, "foreign-user%@:/żółw", "foreign-password%@:/密碼"]
+            [number(owner.id), port, "foreign-user%@:/żółw", "foreign-password%@:/密碼"]
         );
         return Number(proxy.lastInsertRowid);
     } finally {
@@ -527,7 +607,7 @@ function insertForeignProxy(port) {
     }
 }
 
-function monitorPayload(overrides = {}) {
+function monitorPayload(overrides: Fields = {}): Fields {
     return {
         type: "http",
         name: "Lifecycle monitor",
@@ -561,8 +641,11 @@ function monitorPayload(overrides = {}) {
     };
 }
 
-function heartbeatFor(monitorID, status) {
-    return ([heartbeat]) => heartbeat.monitorID === monitorID && heartbeat.status === status;
+function heartbeatFor(monitorID: Json, status: number) {
+    return ([heartbeat]: Array<Json>) => {
+        const { monitorID: id, status: found } = record(heartbeat);
+        return id === monitorID && found === status;
+    };
 }
 
 beforeAll(async () => {
@@ -581,14 +664,11 @@ beforeAll(async () => {
     // The server would use the Chromium of the host instead of a broken link.
     fs.accessSync(chromium.executablePath(), fs.constants.X_OK);
     fs.symlinkSync(chromium.executablePath(), path.join(dataDir, "bin", browserExecutable));
-    targetServer = startTargetServer();
     await listen(targetServer);
-    targetUrl = `http://127.0.0.1:${targetServer.address().port}`;
-    proxyServer = startProxyServer();
+    targetUrl = `http://127.0.0.1:${portOf(targetServer)}`;
     await listen(proxyServer);
-    envProxyServer = startRejectingEnvProxyServer();
     await listen(envProxyServer);
-    envProxyUrl = `http://127.0.0.1:${envProxyServer.address().port}`;
+    envProxyUrl = `http://127.0.0.1:${portOf(envProxyServer)}`;
     await startApp();
     await login({ setup: true });
 }, 40_000);
@@ -622,7 +702,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         try {
             const response = await realtime.request("getMonitor", created.monitorID);
             expect(response.ok).toBe(true);
-            expect(response.monitor.screenshot_delay).toBe(250);
+            expect(record(response.monitor).screenshot_delay).toBe(250);
         } finally {
             await realtime.request("deleteMonitor", created.monitorID, false);
         }
@@ -643,7 +723,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             const response = await realtime.request("getMonitor", created.monitorID);
             expect(response.ok).toBe(true);
             const edited = await realtime.request("editMonitor", {
-                ...response.monitor,
+                ...record(response.monitor),
                 screenshot_delay: 500,
             });
             expect(edited.ok).toBe(true);
@@ -651,7 +731,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
 
             const current = await realtime.request("getMonitor", created.monitorID);
             const rejected = await realtime.request("editMonitor", {
-                ...current.monitor,
+                ...record(current.monitor),
                 screenshot_delay: 1_000,
             });
             expect(rejected.ok).toBe(false);
@@ -713,7 +793,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             port_type: "integer",
         });
 
-        const before = (await realtime.request("getMonitor", monitorID)).monitor;
+        const before = await monitorOf(monitorID);
         const invalidEdits = [];
         for (const timeout of invalidValues) {
             const result = await realtime.request("editMonitor", { ...before, timeout });
@@ -728,7 +808,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
 
         expect(invalidEdits.every((result) => !result.ok)).toBe(true);
         expect(invalidEdits.map((result) => result.msg)).toEqual(invalidEdits.map(() => timeoutError));
-        expect((await realtime.request("getMonitor", monitorID)).monitor).toMatchObject({
+        expect(await monitorOf(monitorID)).toMatchObject({
             interval: 60,
             retryInterval: 20,
             maxretries: 2,
@@ -773,7 +853,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             maxredirects_type: "integer",
         });
 
-        const before = (await realtime.request("getMonitor", monitorID)).monitor;
+        const before = await monitorOf(monitorID);
         for (const [field, message] of cases) {
             for (const value of invalidValues) {
                 const result = await realtime.request("editMonitor", { ...before, [field]: value });
@@ -781,7 +861,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 expect(result.msg).toBe(message);
             }
         }
-        expect((await realtime.request("getMonitor", monitorID)).monitor).toMatchObject({
+        expect(await monitorOf(monitorID)).toMatchObject({
             maxretries: 100,
             maxredirects: 100,
         });
@@ -831,7 +911,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         } finally {
             fixture.destroySockets();
             await pause?.catch(() => {});
-            if (!appProcess || appProcess.exitCode !== null) {
+            if (!appRuns()) {
                 await startApp();
                 await login();
             }
@@ -881,7 +961,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             // Every check has its own request ID, so a repeated packet is a retry.
             expect(new Set(requestsAfterPause).size).toBe(requestsAfterPause.length);
         } finally {
-            if (!appProcess || appProcess.exitCode !== null) {
+            if (!appRuns()) {
                 await startApp();
                 await login();
             }
@@ -895,7 +975,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
     test("pause stops the monitor at once, without waiting for the running check, and drops its result", async () => {
         const fixture = await createHangingUdpServer();
         const eventMark = realtime.mark();
-        let monitorID;
+        let monitorID: Json;
         try {
             const created = await realtime.request(
                 "add",
@@ -919,13 +999,13 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
 
             // Answered while the target still says nothing.
             expect((await realtime.request("pauseMonitor", monitorID)).ok).toBe(true);
-            expect((await realtime.request("getMonitor", monitorID)).monitor.active).toBe(false);
+            expect((await monitorOf(monitorID)).active).toBe(false);
             await fixture.answerSnmp();
 
             await realtime.request("getMonitor", monitorID);
             const heartbeats = realtime.events
                 .slice(eventMark)
-                .filter(({ event, args }) => event === "heartbeat" && args[0].monitorID === monitorID);
+                .filter(({ event, args }) => event === "heartbeat" && record(args[0]).monitorID === monitorID);
             expect(heartbeats).toEqual([]);
         } finally {
             if (monitorID) {
@@ -941,7 +1021,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         const eventMark = realtime.mark();
         const proxy = await realtime.request(
             "addProxy",
-            { protocol: "http", host: "127.0.0.1", port: proxyServer.address().port, auth: false, active: true },
+            { protocol: "http", host: "127.0.0.1", port: portOf(proxyServer), auth: false, active: true },
             null
         );
         const created = await realtime.request(
@@ -966,7 +1046,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         expect(
             realtime.events
                 .slice(eventMark)
-                .some((item) => item.event === "heartbeat" && item.args[0].monitorID === created.monitorID)
+                .some((item) => item.event === "heartbeat" && record(item.args[0]).monitorID === created.monitorID)
         ).toBe(false);
         expect(appLogs.slice(logMark).join("")).not.toMatch(
             /SQLITE_CONSTRAINT_FOREIGNKEY|FOREIGN KEY constraint failed/
@@ -977,7 +1057,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
     test("create, heartbeat, edit, HTTP contracts, pause/resume, reload, and delete", async () => {
         const proxy = await realtime.request(
             "addProxy",
-            { protocol: "http", host: "127.0.0.1", port: proxyServer.address().port, auth: false, active: true },
+            { protocol: "http", host: "127.0.0.1", port: portOf(proxyServer), auth: false, active: true },
             null
         );
         expect(proxy.ok).toBe(true);
@@ -992,11 +1072,11 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
 
         const loaded = await realtime.request("getMonitor", monitorID);
         expect(loaded.ok).toBe(true);
-        expect(loaded.monitor.url).toBe(`${targetUrl}/first`);
+        expect(record(loaded.monitor).url).toBe(`${targetUrl}/first`);
 
         let mark = realtime.mark();
         payload = {
-            ...loaded.monitor,
+            ...record(loaded.monitor),
             url: `${targetUrl}/edited`,
             method: "POST",
             body: '{"version":"edited"}',
@@ -1019,7 +1099,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
 
         mark = realtime.mark();
         payload = {
-            ...(await realtime.request("getMonitor", monitorID)).monitor,
+            ...(await monitorOf(monitorID)),
             type: "keyword",
             url: `${targetUrl}/keyword`,
             method: "GET",
@@ -1038,7 +1118,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
 
         mark = realtime.mark();
         payload = {
-            ...(await realtime.request("getMonitor", monitorID)).monitor,
+            ...(await monitorOf(monitorID)),
             type: "json-query",
             url: `${targetUrl}/json`,
             jsonPath: "service.status",
@@ -1055,7 +1135,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
 
         mark = realtime.mark();
         payload = {
-            ...(await realtime.request("getMonitor", monitorID)).monitor,
+            ...(await monitorOf(monitorID)),
             type: "http",
             url: `${targetUrl}/status`,
             accepted_statuscodes: ["418"],
@@ -1070,7 +1150,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
 
         mark = realtime.mark();
         payload = {
-            ...(await realtime.request("getMonitor", monitorID)).monitor,
+            ...(await monitorOf(monitorID)),
             type: "http",
             url: `${targetUrl}/edited`,
             method: "POST",
@@ -1090,7 +1170,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         expect(
             realtime.events
                 .slice(mark)
-                .some((item) => item.event === "heartbeat" && item.args[0].monitorID === monitorID)
+                .some((item) => item.event === "heartbeat" && record(item.args[0]).monitorID === monitorID)
         ).toBe(false);
 
         mark = realtime.mark();
@@ -1118,7 +1198,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             expect(proxyRequests.length).toBeGreaterThan(requestsBeforeReload.assigned);
             expect(envProxyRequests.length).toBe(requestsBeforeReload.env);
             expect(targetRequests.length).toBeGreaterThan(requestsBeforeReload.target);
-            expect(proxyRequests.at(-1).url.endsWith("/edited")).toBe(true);
+            expect(proxyRequests.at(-1)?.url.endsWith("/edited")).toBe(true);
         }
         const persisted = await realtime.request("getMonitor", monitorID);
         expect(persisted.ok).toBe(true);
@@ -1130,7 +1210,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         });
         const beats = await realtime.request("getMonitorBeats", monitorID, 1);
         expect(beats.ok).toBe(true);
-        expect(beats.data.some((beat) => beat.status === 1)).toBe(true);
+        expect(list(beats.data).some((beat) => record(beat).status === 1)).toBe(true);
 
         expect((await realtime.request("deleteMonitor", monitorID, false)).ok).toBe(true);
         const requestsAfterDelete = targetRequests.length;
@@ -1160,8 +1240,8 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         }
 
         let proxyList = await reconnectAndGetProxyList();
-        expect(proxyList.find((proxy) => proxy.id === validIDs[2]).host).toBe("::1");
-        expect(proxyList.find((proxy) => proxy.id === validIDs[3]).host).toBe("2001:db8::1");
+        expect(proxyIn(proxyList, validIDs[2]).host).toBe("::1");
+        expect(proxyIn(proxyList, validIDs[3]).host).toBe("2001:db8::1");
 
         for (const protocol of [null, "HTTP", "ftp"]) {
             const response = await realtime.request(
@@ -1235,7 +1315,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         );
         expect(inactive.ok).toBe(true);
         proxyList = await reconnectAndGetProxyList();
-        expect(proxyList.find((proxy) => proxy.id === inactive.id)).toMatchObject({
+        expect(proxyIn(proxyList, inactive.id)).toMatchObject({
             active: 0,
             username: null,
             password: null,
@@ -1256,7 +1336,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         );
         expect(authenticated.ok).toBe(true);
         proxyList = await reconnectAndGetProxyList();
-        expect(proxyList.find((proxy) => proxy.id === authenticated.id)).toMatchObject({
+        expect(proxyIn(proxyList, authenticated.id)).toMatchObject({
             username: "u%@:/żółw",
             password: "p%@:/密碼",
         });
@@ -1274,7 +1354,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         );
         expect(rejectedUpdate.ok).toBe(false);
         proxyList = await reconnectAndGetProxyList();
-        expect(proxyList.find((proxy) => proxy.id === unchanged.id)).toMatchObject({
+        expect(proxyIn(proxyList, unchanged.id)).toMatchObject({
             host: "unchanged.example",
             port: 8080,
             active: 1,
@@ -1287,7 +1367,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         );
         expect(deactivated.ok).toBe(true);
         proxyList = await reconnectAndGetProxyList();
-        expect(proxyList.find((proxy) => proxy.id === unchanged.id)).toMatchObject({
+        expect(proxyIn(proxyList, unchanged.id)).toMatchObject({
             host: "deactivated.example",
             port: 3128,
             active: 0,
@@ -1324,7 +1404,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             {
                 protocol: "http",
                 host: "127.0.0.1",
-                port: proxyServer.address().port,
+                port: portOf(proxyServer),
                 auth: false,
                 active: true,
             },
@@ -1334,23 +1414,23 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         const created = await realtime.request("add", monitorPayload({ proxyId: proxy.id, active: false }));
         expect(created.ok).toBe(true);
         const id = created.monitorID;
-        const before = (await realtime.request("getMonitor", id)).monitor;
+        const before = await monitorOf(id);
         expect(await realtime.request("editMonitor", { ...before, url: invalidUrl })).toMatchObject({
             ok: false,
             msg: "Monitor URL must use HTTP or HTTPS",
         });
-        expect((await realtime.request("getMonitor", id)).monitor.url).toBe(before.url);
+        expect((await monitorOf(id)).url).toBe(before.url);
 
         updateMonitorStorage(id, { url: invalidUrl });
         const mark = realtime.mark();
         expect((await realtime.request("resumeMonitor", id)).ok).toBe(true);
         const [heartbeat] = await realtime.waitFor("heartbeat", heartbeatFor(id, 0), mark);
-        expect(heartbeat.msg).toBe("Request URL must use HTTP or HTTPS");
-        const legacy = (await realtime.request("getMonitor", id)).monitor;
+        expect(record(heartbeat).msg).toBe("Request URL must use HTTP or HTTPS");
+        const legacy = await monitorOf(id);
         expect(legacy.url).toBe(invalidUrl);
         expect((await realtime.request("pauseMonitor", id)).ok).toBe(true);
         expect(await realtime.request("editMonitor", { ...legacy, url: before.url })).toMatchObject({ ok: true });
-        expect((await realtime.request("getMonitor", id)).monitor.url).toBe(before.url);
+        expect((await monitorOf(id)).url).toBe(before.url);
         const recoveryMark = realtime.mark();
         expect((await realtime.request("resumeMonitor", id)).ok).toBe(true);
         await realtime.waitFor("heartbeat", heartbeatFor(id, 1), recoveryMark);
@@ -1360,12 +1440,12 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
     test("core HTTP monitor saves reject unavailable proxies before persistence", async () => {
         const activeHttp = await realtime.request(
             "addProxy",
-            { protocol: "http", host: "127.0.0.1", port: proxyServer.address().port, auth: false, active: true },
+            { protocol: "http", host: "127.0.0.1", port: portOf(proxyServer), auth: false, active: true },
             null
         );
         const inactiveHttp = await realtime.request(
             "addProxy",
-            { protocol: "http", host: "127.0.0.1", port: proxyServer.address().port, auth: false, active: false },
+            { protocol: "http", host: "127.0.0.1", port: portOf(proxyServer), auth: false, active: false },
             null
         );
         const socks = await realtime.request(
@@ -1389,16 +1469,16 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         for (const response of [activeHttp, inactiveHttp, socks, httpsProxy]) {
             expect(response.ok).toBe(true);
         }
-        const foreignProxyID = insertForeignProxy(proxyServer.address().port);
+        const foreignProxyID = insertForeignProxy(portOf(proxyServer));
         const missingProxyID = 2_147_483_646;
         const networkBefore = [proxyRequests.length, envProxyRequests.length, targetRequests.length];
 
         for (const type of ["http", "keyword", "json-query"]) {
-            for (const [proxyId, message] of [
-                [missingProxyID, /proxy.*unavailable/i],
-                [foreignProxyID, /proxy.*unavailable/i],
-                [inactiveHttp.id, /proxy.*inactive/i],
-                [socks.id, /SOCKS.*not supported/i],
+            for (const { proxyId, message } of [
+                { proxyId: missingProxyID, message: /proxy.*unavailable/i },
+                { proxyId: foreignProxyID, message: /proxy.*unavailable/i },
+                { proxyId: inactiveHttp.id, message: /proxy.*inactive/i },
+                { proxyId: socks.id, message: /SOCKS.*not supported/i },
             ]) {
                 const response = await realtime.request("add", monitorPayload({ type, proxyId, active: false }));
                 expect(response.ok).toBe(false);
@@ -1414,14 +1494,15 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
 
         const created = await realtime.request("add", monitorPayload({ proxyId: activeHttp.id, active: false }));
         expect(created.ok).toBe(true);
-        const before = (await realtime.request("getMonitor", created.monitorID)).monitor;
-        for (const [type, proxyId, ignoreTls, message] of [
+        const before = await monitorOf(created.monitorID);
+        const edits: Array<[type: string, proxyId: Json, ignoreTls: boolean, message: RegExp]> = [
             ["http", missingProxyID, false, /proxy.*unavailable/i],
             ["keyword", foreignProxyID, false, /proxy.*unavailable/i],
             ["json-query", inactiveHttp.id, false, /proxy.*inactive/i],
             ["http", socks.id, false, /SOCKS.*not supported/i],
             ["http", httpsProxy.id, true, /ignore TLS.*HTTPS proxy.*not supported/i],
-        ]) {
+        ];
+        for (const [type, proxyId, ignoreTls, message] of edits) {
             const response = await realtime.request("editMonitor", {
                 ...before,
                 type,
@@ -1430,7 +1511,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             });
             expect(response.ok).toBe(false);
             expect(response.msg).toMatch(message);
-            expect((await realtime.request("getMonitor", created.monitorID)).monitor).toMatchObject({
+            expect(await monitorOf(created.monitorID)).toMatchObject({
                 type: before.type,
                 proxyId: before.proxyId,
                 ignoreTls: before.ignoreTls,
@@ -1444,12 +1525,12 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
     test("invalid existing assignments stay stored and fail redacted without direct fallback", async () => {
         const activeHttp = await realtime.request(
             "addProxy",
-            { protocol: "http", host: "127.0.0.1", port: proxyServer.address().port, auth: false, active: true },
+            { protocol: "http", host: "127.0.0.1", port: portOf(proxyServer), auth: false, active: true },
             null
         );
         const inactiveHttp = await realtime.request(
             "addProxy",
-            { protocol: "http", host: "127.0.0.1", port: proxyServer.address().port, auth: false, active: false },
+            { protocol: "http", host: "127.0.0.1", port: portOf(proxyServer), auth: false, active: false },
             null
         );
         const socks = await realtime.request(
@@ -1473,19 +1554,19 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         for (const response of [activeHttp, inactiveHttp, socks, httpsProxy]) {
             expect(response.ok).toBe(true);
         }
-        const foreignProxyID = insertForeignProxy(proxyServer.address().port);
+        const foreignProxyID = insertForeignProxy(portOf(proxyServer));
         const missingProxyID = 2_147_483_645;
         const created = await realtime.request("add", monitorPayload({ proxyId: activeHttp.id }));
         expect(created.ok).toBe(true);
         await realtime.waitFor("heartbeat", heartbeatFor(created.monitorID, 1));
         await stopApp();
 
-        const cases = [
-            [socks.id, false, /SOCKS.*not supported/i],
-            [inactiveHttp.id, false, /proxy.*inactive/i],
+        const cases: Array<[proxyID: number, ignoreTls: boolean, message: RegExp]> = [
+            [number(socks.id), false, /SOCKS.*not supported/i],
+            [number(inactiveHttp.id), false, /proxy.*inactive/i],
             [missingProxyID, false, /proxy.*unavailable/i],
             [foreignProxyID, false, /proxy.*unavailable/i],
-            [httpsProxy.id, true, /ignore TLS.*HTTPS proxy.*not supported/i],
+            [number(httpsProxy.id), true, /ignore TLS.*HTTPS proxy.*not supported/i],
         ];
         for (const [proxyID, ignoreTls, message] of cases) {
             updateMonitorAssignment(created.monitorID, proxyID, { ignoreTls });
@@ -1498,8 +1579,8 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             await startApp();
             await login();
             const [heartbeat] = await realtime.waitFor("heartbeat", heartbeatFor(created.monitorID, 0));
-            expect(heartbeat.msg).toMatch(message);
-            expect((await realtime.request("getMonitor", created.monitorID)).monitor.proxyId).toBe(proxyID);
+            expect(record(heartbeat).msg).toMatch(message);
+            expect((await monitorOf(created.monitorID)).proxyId).toBe(proxyID);
             expect(proxyRequests.length).toBe(before.assigned);
             expect(envProxyRequests.length).toBe(before.env);
             expect(targetRequests.length).toBe(before.target);
@@ -1544,7 +1625,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 (
                     await realtime.request(
                         "setSettings",
-                        { ...settings.data, chromeExecutable: browserExecutable },
+                        { ...record(settings.data), chromeExecutable: browserExecutable },
                         credentials.password
                     )
                 ).ok
@@ -1571,9 +1652,9 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 monitorID = created.monitorID;
                 await realtime
                     .waitFor("heartbeat", heartbeatFor(monitorID, 1), mark, 20_000)
-                    .catch((error) => Promise.reject(new Error(`${error.message}\n${appLogs.join("")}`)));
+                    .catch((error: unknown) => Promise.reject(new Error(`${String(error)}\n${appLogs.join("")}`)));
 
-                const configuredBrowserPIDs = descendantProcesses(appProcess.pid)
+                const configuredBrowserPIDs = descendantProcesses(appPID())
                     .filter((process) => process.command.includes("playwright_chromiumdev_profile"))
                     .map((process) => process.pid);
                 expect(configuredBrowserPIDs.length).toBeGreaterThan(0);
@@ -1583,15 +1664,15 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                     (
                         await realtime.request(
                             "setSettings",
-                            { ...currentSettings.data, chromeExecutable: null },
+                            { ...record(currentSettings.data), chromeExecutable: null },
                             credentials.password
                         )
                     ).ok
                 ).toBe(true);
                 expect(processTable().some((process) => configuredBrowserPIDs.includes(process.pid))).toBe(false);
-                expect((await realtime.request("getSettings")).data.chromeExecutable).toBeNull();
+                expect(record((await realtime.request("getSettings")).data).chromeExecutable).toBeNull();
                 await realtime.waitFor("heartbeat", heartbeatFor(monitorID, 1), relaunchedMark, 20_000);
-                const autoDetectedBrowserPIDs = descendantProcesses(appProcess.pid)
+                const autoDetectedBrowserPIDs = descendantProcesses(appPID())
                     .filter((process) => process.command.includes("playwright_chromiumdev_profile"))
                     .map((process) => process.pid);
                 expect(autoDetectedBrowserPIDs.length).toBeGreaterThan(0);
@@ -1599,16 +1680,16 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
 
                 const response = await realtime.request("getMonitor", monitorID);
                 expect(response.ok).toBe(true);
-                expect(response.monitor.screenshot_delay).toBe(100);
+                expect(record(response.monitor).screenshot_delay).toBe(100);
                 const screenshot = await realtime.request("getMonitorScreenshot", monitorID);
                 expect(screenshot.ok).toBe(true);
                 expect(screenshot.image).toStartWith("data:image/png;base64,");
-                expect(Array.from(Buffer.from(screenshot.image.split(",")[1], "base64").subarray(0, 8))).toEqual([
-                    137, 80, 78, 71, 13, 10, 26, 10,
-                ]);
+                expect(
+                    Array.from(Buffer.from(string(string(screenshot.image).split(",")[1]), "base64").subarray(0, 8))
+                ).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
 
                 barrier = armTargetBarrier();
-                const monitor = (await realtime.request("getMonitor", monitorID)).monitor;
+                const monitor = await monitorOf(monitorID);
                 expect(
                     (
                         await realtime.request("editMonitor", {
@@ -1635,7 +1716,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 barrier = null;
                 targetBarrier = null;
 
-                const paused = (await realtime.request("getMonitor", monitorID)).monitor;
+                const paused = await monitorOf(monitorID);
                 expect(
                     (
                         await realtime.request("editMonitor", {
@@ -1653,7 +1734,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
 
                 expect((await realtime.request("deleteMonitor", monitorID, false)).ok).toBe(true);
                 monitorID = null;
-                const ownedBrowserPIDs = descendantProcesses(appProcess.pid)
+                const ownedBrowserPIDs = descendantProcesses(appPID())
                     .filter((process) => process.command.includes("playwright_chromiumdev_profile"))
                     .map((process) => process.pid);
                 expect(ownedBrowserPIDs.length).toBeGreaterThan(0);
@@ -1671,10 +1752,10 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             } finally {
                 barrier?.release();
                 targetBarrier = null;
-                if (monitorID && appProcess?.exitCode === null) {
+                if (monitorID && appRuns()) {
                     await realtime.request("deleteMonitor", monitorID, false).catch(() => {});
                 }
-                if (!realtime) {
+                if (!connection) {
                     await startApp();
                     await login();
                 }
@@ -1694,7 +1775,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 (
                     await realtime.request(
                         "setSettings",
-                        { ...settings.data, chromeExecutable: executable },
+                        { ...record(settings.data), chromeExecutable: executable },
                         credentials.password
                     )
                 ).ok
@@ -1724,7 +1805,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 const current = await realtime.request("getSettings");
                 const reset = await realtime.request(
                     "setSettings",
-                    { ...current.data, chromeExecutable: null },
+                    { ...record(current.data), chromeExecutable: null },
                     credentials.password
                 );
 
@@ -1860,12 +1941,12 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 expect((await realtime.request("deleteRemoteBrowser", remoteBrowserID)).ok).toBe(true);
                 remoteBrowserID = null;
                 await withTimeout(secondFixture.socketClosed, 1_000, "remote-browser delete left its WebSocket open");
-                expect((await realtime.request("getMonitor", monitorID)).monitor.remote_browser).toBeNull();
+                expect((await monitorOf(monitorID)).remote_browser).toBeNull();
             } finally {
-                if (monitorID && appProcess?.exitCode === null) {
+                if (monitorID && appRuns()) {
                     await realtime.request("deleteMonitor", monitorID, false).catch(() => {});
                 }
-                if (remoteBrowserID && appProcess?.exitCode === null) {
+                if (remoteBrowserID && appRuns()) {
                     await realtime.request("deleteRemoteBrowser", remoteBrowserID).catch(() => {});
                 }
                 await Promise.all([firstFixture?.close(), secondFixture?.close()]);
@@ -1873,7 +1954,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         }, 30_000);
     });
 
-    test.skipIf(binaryPath || process.platform === "win32")(
+    test.skipIf(binaryPath !== null || process.platform === "win32")(
         "SQLite restore retires a pre-handshake browser process tree before replying",
         async () => {
             const baseline = await realtime.request("getSettings");
@@ -1884,7 +1965,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 (
                     await realtime.request(
                         "setSettings",
-                        { ...baseline.data, chromeExecutable: executable },
+                        { ...record(baseline.data), chromeExecutable: executable },
                         credentials.password
                     )
                 ).ok
@@ -1913,8 +1994,8 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 expect(restored.ok).toBe(true);
                 expect(processGroupSurvives(processGroup)).toBe(false);
                 monitorID = null;
-                expect((await realtime.request("getSettings")).data.chromeExecutable).toBe(
-                    baseline.data.chromeExecutable
+                expect(record((await realtime.request("getSettings")).data).chromeExecutable).toBe(
+                    record(baseline.data).chromeExecutable
                 );
             } finally {
                 if (processGroup) {
@@ -1930,7 +2011,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         30_000
     );
 
-    test.skipIf(binaryPath || process.platform === "win32")(
+    test.skipIf(binaryPath !== null || process.platform === "win32")(
         "SQLite restore rollback retires the old pre-handshake process tree before replying",
         async () => {
             const baseline = await realtime.request("getSettings");
@@ -1946,7 +2027,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 (
                     await realtime.request(
                         "setSettings",
-                        { ...baseline.data, chromeExecutable: executable },
+                        { ...record(baseline.data), chromeExecutable: executable },
                         credentials.password
                     )
                 ).ok
@@ -1974,7 +2055,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
 
                 expect(restored.status).toBe(500);
                 expect(processGroupSurvives(processGroup)).toBe(false);
-                expect((await realtime.request("getSettings")).data.chromeExecutable).toBe(executable);
+                expect(record((await realtime.request("getSettings")).data).chromeExecutable).toBe(executable);
             } finally {
                 if (processGroup) {
                     try {
@@ -1989,7 +2070,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                     await realtime
                         .request(
                             "setSettings",
-                            { ...current.data, chromeExecutable: baseline.data.chromeExecutable },
+                            { ...record(current.data), chromeExecutable: record(baseline.data).chromeExecutable },
                             credentials.password
                         )
                         .catch(() => {});
@@ -1999,10 +2080,10 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
         30_000
     );
 
-    test.skipIf(binaryPath || process.platform === "win32")(
+    test.skipIf(binaryPath !== null || process.platform === "win32")(
         "SQLite restore retires an idle real-browser owner before using restored settings",
         async () => {
-            if (!appProcess || appProcess.exitCode !== null) {
+            if (!appRuns()) {
                 await startApp();
                 await login();
             }
@@ -2012,7 +2093,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 (
                     await realtime.request(
                         "setSettings",
-                        { ...currentSettings.data, chromeExecutable: null },
+                        { ...record(currentSettings.data), chromeExecutable: null },
                         credentials.password
                     )
                 ).ok
@@ -2020,12 +2101,12 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
             expect((await fetch(`http://127.0.0.1:${appPort}/_e2e/take-sqlite-snapshot`)).ok).toBe(true);
             const baselineSettings = await realtime.request("getSettings");
             expect(baselineSettings.ok).toBe(true);
-            expect(baselineSettings.data.chromeExecutable).toBeNull();
+            expect(record(baselineSettings.data).chromeExecutable).toBeNull();
             expect(
                 (
                     await realtime.request(
                         "setSettings",
-                        { ...baselineSettings.data, chromeExecutable: browserExecutable },
+                        { ...record(baselineSettings.data), chromeExecutable: browserExecutable },
                         credentials.password
                     )
                 ).ok
@@ -2049,7 +2130,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 expect(first.ok).toBe(true);
                 firstMonitorID = first.monitorID;
                 await realtime.waitFor("heartbeat", heartbeatFor(firstMonitorID, 1), firstMark, 20_000);
-                const oldBrowserPIDs = descendantProcesses(appProcess.pid)
+                const oldBrowserPIDs = descendantProcesses(appPID())
                     .filter((process) => process.command.includes("playwright_chromiumdev_profile"))
                     .map((process) => process.pid);
                 expect(oldBrowserPIDs.length).toBeGreaterThan(0);
@@ -2063,9 +2144,9 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 const recoveryMark = realtime.mark();
                 expect((await fetch(`http://127.0.0.1:${appPort}/_e2e/restore-sqlite-snapshot`)).status).toBe(500);
                 expect(processTable().some((process) => oldBrowserPIDs.includes(process.pid))).toBe(false);
-                expect((await realtime.request("getSettings")).data.chromeExecutable).toBe(browserExecutable);
+                expect(record((await realtime.request("getSettings")).data).chromeExecutable).toBe(browserExecutable);
                 await realtime.waitFor("heartbeat", heartbeatFor(firstMonitorID, 1), recoveryMark, 20_000);
-                const recoveredBrowserPIDs = descendantProcesses(appProcess.pid)
+                const recoveredBrowserPIDs = descendantProcesses(appPID())
                     .filter((process) => process.command.includes("playwright_chromiumdev_profile"))
                     .map((process) => process.pid);
                 expect(recoveredBrowserPIDs.length).toBeGreaterThan(0);
@@ -2076,15 +2157,15 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 expect(restored.ok).toBe(true);
                 expect(processTable().some((process) => recoveredBrowserPIDs.includes(process.pid))).toBe(false);
                 firstMonitorID = null;
-                expect((await realtime.request("getSettings")).data.chromeExecutable).toBe(
-                    baselineSettings.data.chromeExecutable
+                expect(record((await realtime.request("getSettings")).data).chromeExecutable).toBe(
+                    record(baselineSettings.data).chromeExecutable
                 );
 
                 expect(
                     (
                         await realtime.request(
                             "setSettings",
-                            { ...baselineSettings.data, chromeExecutable: browserExecutable },
+                            { ...record(baselineSettings.data), chromeExecutable: browserExecutable },
                             credentials.password
                         )
                     ).ok
@@ -2104,7 +2185,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 expect(second.ok).toBe(true);
                 secondMonitorID = second.monitorID;
                 await realtime.waitFor("heartbeat", heartbeatFor(secondMonitorID, 1), secondMark, 20_000);
-                const newBrowserPIDs = descendantProcesses(appProcess.pid)
+                const newBrowserPIDs = descendantProcesses(appPID())
                     .filter((process) => process.command.includes("playwright_chromiumdev_profile"))
                     .map((process) => process.pid);
                 expect(newBrowserPIDs.length).toBeGreaterThan(0);
@@ -2132,7 +2213,7 @@ describe("monitor lifecycle over the production WebSocket transport", () => {
                 (
                     await realtime.request(
                         "setSettings",
-                        { ...baseline.data, chromeExecutable: executable },
+                        { ...record(baseline.data), chromeExecutable: executable },
                         credentials.password
                     )
                 ).ok

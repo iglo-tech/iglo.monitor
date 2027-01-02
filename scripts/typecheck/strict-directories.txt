@@ -170,3 +170,5 @@ test/backend-test/monitor-response.test.ts
 test/backend-test/monitors/tcp.test.ts
 test/backend-test/monitors/websocket.test.ts
 test/backend-test/maintenance.test.ts
+test/backend-test/monitor-lifecycle.test.ts
+test/backend-test/db-lifecycle-injection.test.ts
