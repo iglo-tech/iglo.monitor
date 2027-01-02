@@ -496,20 +496,45 @@ const commands = (part: string) => {
     return new Set(started.trim().split("\n"));
 };
 
-const isBrowserTest = (command: string) => command.startsWith("x playwright test ");
+const isBrowserTest = (command: string) => /^(x playwright test|scripts\/test\/e2e-shards\.ts) /.test(command);
+
+/** All that the whole gate starts. A step that disappears from here is no longer checked by any run. */
+const wholeGate = [
+    "--version",
+    "binary run test:auth-security-binary --path-ignore-patterns=**/rate-limits.test.ts",
+    "binary run test:contracts-binary",
+    "binary run test:notification-provider-binary",
+    "binary scripts/test/run-backend.ts serial",
+    "binary test --parallel ./test/integration-test/server-shutdown.test.ts ./test/integration-test/failed-start.test.ts ./test/integration-test/https-listener.test.ts ./test/integration-test/configuration.test.ts",
+    "run lint",
+    "run typecheck",
+    "run typecheck:effect",
+    "run typecheck:ratchet",
+    "scripts/build/build-binary.ts --outfile=repo/dist/verify/iglo.monitor",
+    "scripts/test/e2e-shards.ts check scratch/e2e-list.json scratch/e2e-report-1.json scratch/e2e-report-2.json",
+    "scripts/test/e2e-shards.ts split scratch/e2e-list.json 2 scratch/e2e-list",
+    "scripts/test/run-backend.ts coverage",
+    "scripts/test/run-backend.ts serial",
+    "test ./scripts/build/release.test.ts",
+    "x playwright install chromium",
+    "x playwright test --config ./config/playwright.config.ts --list --forbid-only --reporter=line,json",
+    "x playwright test --config ./config/playwright.config.ts --test-list-invert scratch/e2e-list-1 --retries=2 --forbid-only --reporter=line,json",
+    "x playwright test --config ./config/playwright.config.ts --test-list-invert scratch/e2e-list-2 --retries=2 --forbid-only --reporter=line,json",
+];
 
 describe("the two parts of the gate that CI runs", () => {
     // The end-to-end part does not need the binary, so it builds only what the binary build also makes.
     const ownBuild = ["run build:kuma-db", "run build:frontend"];
 
     test("start everything that the whole gate starts", () => {
-        const [full, browser, rest] = ["--full", "--only-e2e", "--without-e2e"].map(commands);
-        const parts = new Set([...browser!, ...rest!].filter((command) => !ownBuild.includes(command)));
-        expect([...parts].sort()).toEqual([...full!].sort());
-        expect([...browser!]).toEqual(expect.arrayContaining(ownBuild));
-        expect([...browser!].filter(isBrowserTest)).toHaveLength([...full!].filter(isBrowserTest).length);
-        expect([...rest!].filter(isBrowserTest)).toEqual([]);
-        expect([...rest!]).toContain("scripts/test/run-backend.ts coverage");
+        const [full = [], browser = [], rest = []] = ["--full", "--only-e2e", "--without-e2e"].map((part) =>
+            [...commands(part)].sort()
+        );
+        expect(full).toEqual(wholeGate);
+        expect(rest).toEqual(full.filter((command) => !isBrowserTest(command)));
+        // Each part has a machine of its own, so both install the browser. The backend tests use it too.
+        const shared = ["--version", "x playwright install chromium"];
+        expect(browser).toEqual([...full.filter(isBrowserTest), ...ownBuild, ...shared].sort());
     }, 60_000);
 
     test("are both in the workflow", () => {
@@ -540,17 +565,35 @@ fi
     expect(stderr).toContain("verify: FAILED: build");
 }, 30_000);
 
-test("a check that fails stops the build that still runs", () => {
-    const { repo, exitCode } = runGate(`
-if [ "$1" = "scripts/build/build-binary.ts" ]; then
-    echo "$$" > build-pid
-    exec sleep 60
-elif [ "$1 $2" = "run typecheck" ]; then
-    while [ ! -s build-pid ]; do sleep 0.1; done
-    exit 1
-fi
-`);
-    expect(exitCode).toBe(1);
-    const pid = Number(fs.readFileSync(path.join(repo, "build-pid"), "utf8"));
-    expect(() => process.kill(pid, 0)).toThrow("ESRCH");
-}, 30_000);
+test.each([
+    ["the binary", "'scripts/build/build-binary.ts '*", []],
+    ["the frontend", "'run build:frontend'", ["src/pages/Settings.vue"]],
+])(
+    "a check that fails stops the build of %s and waits for its end",
+    (_name, build, paths) => {
+        const { repo, exitCode } = runGate(
+            `
+case "$*" in
+    ${build})
+        trap 'sleep 0.3; touch build-ended; exit 143' TERM
+        touch build-started
+        while :; do sleep 0.05; done
+        ;;
+    "run typecheck")
+        while [ ! -e build-started ]; do sleep 0.05; done
+        exit 1
+        ;;
+esac
+`,
+            "cat",
+            "1",
+            {},
+            paths
+        );
+        expect(exitCode).toBe(1);
+        // The gate writes its exit code when it has ended.
+        const time = (file: string) => fs.statSync(path.join(repo, file), { bigint: true }).mtimeNs;
+        expect(time("exit-code")).toBeGreaterThan(time("build-ended"));
+    },
+    30_000
+);

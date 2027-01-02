@@ -38,7 +38,7 @@ bun=$(find_bun) || {
 }
 
 # The tests and the build also start plain `bun`, which has to be the same one.
-PATH="$(dirname "$bun"):$PATH"
+PATH="$(cd "$(dirname "$bun")" && pwd):$PATH"
 export PATH
 
 mode=full
@@ -106,6 +106,10 @@ cleanup() {
     status=$?
     for pid in $job_pids; do
         kill "$pid" 2>/dev/null || true
+    done
+    # What still runs could write to the scratch directory, or to dist/ during the next run.
+    for pid in $job_pids; do
+        wait "$pid" 2>/dev/null || true
     done
     rm -rf "$scratch"
     exit "$status"
@@ -183,7 +187,7 @@ job() {
         t0=$(now)
         "$@" > "$log" 2>&1 &
         child=$!
-        trap 'kill "$child" 2> /dev/null; exit 143' TERM
+        trap 'kill "$child" 2> /dev/null || true; wait "$child" || true; exit 143' TERM
         if wait "$child"; then
             echo "ok $(($(now) - t0))" > "$scratch/job-$name.status"
         else
@@ -388,17 +392,13 @@ fi
 
 # Tests read the frontend assets in dist/ and the SQLite template in out/.
 # The binary build generates both, so run separate builds only without it.
-# `exec`, so that a gate that fails also stops the build.
-build() {
-    if [ "$run_binary" = 1 ]; then
-        exec "$bun" scripts/build/build-binary.ts --outfile="$binary"
-    fi
-    "$bun" run build:kuma-db
-    exec "$bun" run build:frontend
-}
-
 # The checks leave CPU threads idle, so the build runs next to them.
-job build build
+if [ "$run_binary" = 1 ]; then
+    job build "$bun" scripts/build/build-binary.ts --outfile="$binary"
+else
+    timed "SQLite template build" quiet "$bun" run build:kuma-db
+    job build "$bun" run build:frontend
+fi
 if [ "$part" != e2e ]; then
     lint_and_typecheck
 fi

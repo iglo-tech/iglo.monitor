@@ -28,7 +28,7 @@ What changed: the build runs next to lint and typecheck instead of after them, a
 ## What to know before changing it
 
 - Chromium draws without a GPU in the tests. The blur behind an open dialog was half of the CPU time of its compositor, about 20% of a test that opens dialogs. The app leaves the blur out under `prefers-reduced-transparency: reduce`, and `config/playwright.config.ts` turns that preference on. `blur(0px)` saves nothing. Check `backdrop-filter` and large animated effects first if browser tests get slower.
-- These made no measurable difference: traces without snapshots, and `--disable-gpu`.
+- These made no measurable difference: turning off the traces, which have no snapshots, and `--disable-gpu`.
 - The fixed waits in the browser tests prove that something does not happen. They are about 20 s in all shards together.
 - Measure CPU seconds per job with a cgroup per job (`cpu.stat`); wall time on a shared host mostly shows what else runs there.
 - Check the Bun version that the gate prints. A run that had picked up Bun 1.4.5 failed in about 20 tests that passed in the next one with 1.5.0, and it looked like load.
