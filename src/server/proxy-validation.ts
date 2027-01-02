@@ -1,4 +1,7 @@
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { CheckError, checkError } from "@/server/connection-error";
+import { errorMessage } from "@/server/services/error-message";
 import { isIP } from "node:net";
 
 import type { SQLiteStoreContract } from "@/server/sqlite-store";
@@ -30,29 +33,33 @@ export interface ProxyInput {
 const SUPPORTED_PROXY_PROTOCOLS = ["http", "https", "socks", "socks5", "socks5h", "socks4"];
 const CORE_HTTP_MONITOR_TYPES = new Set(["http", "keyword", "json-query"]);
 
+/** Why a proxy cannot be used. The cause is a `CheckError`, or what the database has thrown. */
+export class ProxyUnusable extends Schema.TaggedError<ProxyUnusable>()("ProxyUnusable", {
+    message: Schema.String,
+    cause: Schema.Defect(),
+}) {}
+
+const unusable = (cause: unknown) => new ProxyUnusable({ message: errorMessage(cause), cause });
+const refuse = (error: CheckError) => Effect.fail(unusable(error));
+
+/** The host without the brackets of an IPv6 address, or null if it is not a host. */
 function normalizeProxyHost(value: unknown) {
     if (typeof value !== "string" || !value || value !== value.trim() || /\s/.test(value)) {
-        throw new CheckError("Invalid proxy host");
+        return null;
     }
 
     if (value.startsWith("[") || value.endsWith("]")) {
-        if (!(value.startsWith("[") && value.endsWith("]")) || isIP(value.slice(1, -1)) !== 6) {
-            throw new CheckError("Invalid proxy host");
-        }
-        return value.slice(1, -1);
+        const address = value.slice(1, -1);
+        return value.startsWith("[") && value.endsWith("]") && isIP(address) === 6 ? address : null;
     }
 
     if (isIP(value)) {
         return value;
     }
 
-    let parsed: URL;
-    try {
-        parsed = new URL(`http://${value}`);
-    } catch {
-        throw new CheckError("Invalid proxy host");
-    }
+    const parsed = URL.parse(`http://${value}`);
     if (
+        !parsed ||
         parsed.username ||
         parsed.password ||
         parsed.port ||
@@ -61,50 +68,57 @@ function normalizeProxyHost(value: unknown) {
         parsed.hash ||
         parsed.hostname !== value
     ) {
-        throw new CheckError("Invalid proxy host");
+        return null;
     }
 
     const dnsName = value.endsWith(".") ? value.slice(0, -1) : value;
-    if (
-        dnsName.length > 253 ||
-        /^[\d.]+$/.test(dnsName) ||
-        !dnsName.split(".").every((label) => /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label))
-    ) {
-        throw new CheckError("Invalid proxy host");
-    }
-    return value;
+    const isDnsName =
+        dnsName.length <= 253 &&
+        !/^[\d.]+$/.test(dnsName) &&
+        dnsName.split(".").every((label) => /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label));
+    return isDnsName ? value : null;
 }
 
+/** The login, or null if a part of it is missing. */
 function normalizeCredentials({ auth, username, password }: ProxyInput) {
     if (auth !== true && auth !== 1) {
         return { auth: false, username: null, password: null };
     }
-    if (typeof username !== "string" || !username || typeof password !== "string" || !password) {
-        throw new CheckError("Proxy username and password are required when authentication is enabled");
-    }
-    return { auth: true, username, password };
+    return typeof username === "string" && username && typeof password === "string" && password
+        ? { auth: true, username, password }
+        : null;
 }
 
-function validateProxyDefinition(proxy: ProxyInput | null | undefined): ProxyDefinition {
+function validateProxyDefinition(proxy: ProxyInput | null | undefined): Effect.Effect<ProxyDefinition, ProxyUnusable> {
     const protocol = SUPPORTED_PROXY_PROTOCOLS.find((supported) => supported === proxy?.protocol);
     if (!proxy || protocol === undefined) {
-        throw checkError`Unsupported proxy protocol "${proxy?.protocol}". Supported protocols are ${SUPPORTED_PROXY_PROTOCOLS.join(", ")}.`;
+        return refuse(
+            checkError`Unsupported proxy protocol "${proxy?.protocol}". Supported protocols are ${SUPPORTED_PROXY_PROTOCOLS.join(", ")}.`
+        );
     }
     if (typeof proxy.port !== "number" || !Number.isInteger(proxy.port) || proxy.port < 1 || proxy.port > 65535) {
-        throw new CheckError("Proxy port must be an integer between 1 and 65535");
+        return refuse(new CheckError("Proxy port must be an integer between 1 and 65535"));
+    }
+    const credentials = normalizeCredentials(proxy);
+    if (credentials === null) {
+        return refuse(new CheckError("Proxy username and password are required when authentication is enabled"));
+    }
+    const host = normalizeProxyHost(proxy.host);
+    if (host === null) {
+        return refuse(new CheckError("Invalid proxy host"));
     }
 
-    return {
+    return Effect.succeed({
         protocol,
-        ...normalizeCredentials(proxy),
-        host: normalizeProxyHost(proxy.host),
+        ...credentials,
+        host,
         port: proxy.port,
         active: !(proxy.active === false || proxy.active === 0),
         default: proxy.default === true || proxy.default === 1,
-    };
+    });
 }
 
-async function resolveCoreHttpProxy(
+const resolveCoreHttpProxy = Effect.fnUntraced(function* (
     store: Pick<SQLiteStoreContract, "getRow">,
     type: string,
     proxyID: unknown,
@@ -114,31 +128,40 @@ async function resolveCoreHttpProxy(
     if (!CORE_HTTP_MONITOR_TYPES.has(type) || proxyID === null || proxyID === undefined) {
         return null;
     }
+    const unavailable = refuse(new CheckError("Assigned proxy is unavailable for this monitor"));
     if (typeof proxyID !== "number" || !Number.isInteger(proxyID) || proxyID < 1) {
-        throw new CheckError("Assigned proxy is unavailable for this monitor");
+        return yield* unavailable;
     }
 
-    const proxy = await store.getRow(
-        `SELECT protocol, host, port, auth, username, password, active, "default" FROM proxy
-         WHERE id = ? AND user_id = ?`,
-        [proxyID, userID]
-    );
+    const proxy = yield* Effect.tryPromise({
+        try: () =>
+            store.getRow(
+                `SELECT protocol, host, port, auth, username, password, active, "default" FROM proxy
+                 WHERE id = ? AND user_id = ?`,
+                [proxyID, userID]
+            ),
+        catch: unusable,
+    });
     if (!proxy) {
-        throw new CheckError("Assigned proxy is unavailable for this monitor");
+        return yield* unavailable;
     }
 
-    const validated = validateProxyDefinition(proxy);
+    const validated = yield* validateProxyDefinition(proxy);
     if (!validated.active) {
-        throw new CheckError("Assigned proxy is inactive");
+        return yield* refuse(new CheckError("Assigned proxy is inactive"));
     }
     if (!["http", "https"].includes(validated.protocol)) {
-        throw checkError`SOCKS proxy protocol "${validated.protocol}" is not supported by the Bun fetch HTTP client`;
+        return yield* refuse(
+            checkError`SOCKS proxy protocol "${validated.protocol}" is not supported by the Bun fetch HTTP client`
+        );
     }
     if (ignoreTls && validated.protocol === "https") {
-        throw new CheckError("Ignore TLS with an HTTPS proxy is not supported by the Bun fetch HTTP client");
+        return yield* refuse(
+            new CheckError("Ignore TLS with an HTTPS proxy is not supported by the Bun fetch HTTP client")
+        );
     }
     return validated;
-}
+});
 
 function buildProxyFetchOption(proxy: ProxyDefinition) {
     const proxyUrl = new URL(`${proxy.protocol}://localhost`);

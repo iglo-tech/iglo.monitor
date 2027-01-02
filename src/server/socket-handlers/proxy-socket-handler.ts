@@ -9,7 +9,7 @@ import { validateProxyDefinition } from "@/server/proxy-validation";
 import type { ProxyInput } from "@/server/proxy-validation";
 import { ProxyRepository } from "@/server/repositories/proxies";
 import { MonitorLifecycle } from "@/server/services/monitor-lifecycle";
-import { legacyRequest, onRequest } from "@/server/socket-session";
+import { legacyRequest, onRequest, RequestRefused } from "@/server/socket-session";
 import type { SessionRuntime } from "@/server/socket-session";
 
 /** The proxies of an account. */
@@ -42,7 +42,9 @@ export function proxySocketHandler(
         { event: "addProxy", args: Schema.Tuple([Schema.Unknown, SentID]) },
         Effect.fnUntraced(function* (userID, [sent, proxyID]) {
             const input: ProxyInput & { readonly applyExisting?: unknown } = isForm(sent) ? sent : {};
-            const proxy = yield* legacyRequest(() => validateProxyDefinition(input));
+            const proxy = yield* validateProxyDefinition(input).pipe(
+                Effect.mapError(({ message, cause }) => new RequestRefused({ message, cause }))
+            );
             const applyExisting = Boolean(input.applyExisting);
             const id = yield* ProxyRepository.use((proxies) =>
                 proxyID

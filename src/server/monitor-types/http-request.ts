@@ -1,4 +1,5 @@
 /** The requests of the HTTP monitors: the way they take, their login, one time limit, and the certificate of the page. */
+import type { Socket } from "node:net";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { CheckError, checkError } from "@/server/connection-error";
@@ -11,10 +12,11 @@ import { getOAuthClientCredentialsToken } from "@/server/oauth-client-credential
 import type { OAuthAccessToken } from "@/server/oauth-client-credentials";
 import { describeProxyFailure, openProxyTunnel } from "@/server/proxy-tunnel";
 import { buildProxyFetchOption, resolveCoreHttpProxy } from "@/server/proxy-validation";
+import type { ProxyDefinition } from "@/server/proxy-validation";
 import { log } from "@/server/logger";
 
 type ProxyStore = Parameters<typeof resolveCoreHttpProxy>[0];
-type ProxyInUse = Awaited<ReturnType<typeof resolveCoreHttpProxy>>;
+type ProxyInUse = ProxyDefinition | null;
 
 /** What a running monitor keeps from its requests, also so that an error can hide it. */
 export interface RequestMemory {
@@ -72,9 +74,13 @@ export const transportFor = Effect.fnUntraced(function* (
             new CheckError("Forced IP family selection is not supported by the Bun fetch HTTP client")
         );
     }
-    const proxy = yield* attempt(() =>
-        resolveCoreHttpProxy(store, settings.type, settings.proxy_id, settings.user_id, settings.getIgnoreTls())
-    );
+    const proxy = yield* resolveCoreHttpProxy(
+        store,
+        settings.type,
+        settings.proxy_id,
+        settings.user_id,
+        settings.getIgnoreTls()
+    ).pipe(Effect.mapError(({ cause }) => failed(cause)));
     memory.proxyInUse = proxy;
     const transport: Transport = {
         ...(proxy && { proxy: buildProxyFetchOption(proxy) }),
@@ -199,11 +205,13 @@ export const readCertificate = Effect.fnUntraced(function* (
     const { inspectRemoteCertificate } = yield* attempt(() => import("@/server/tls-cert"));
     const targetPort = port ? Number(port) : 443;
     const proxy = memory.proxyInUse;
-    let tunnel: Awaited<ReturnType<typeof openProxyTunnel>> | undefined;
+    let tunnel: Socket | undefined;
     if (proxy) {
         const forTunnel = deadline - (yield* Clock.currentTimeMillis);
-        tunnel = yield* attempt((signal) => openProxyTunnel(proxy, `${hostname}:${targetPort}`, forTunnel, signal));
+        tunnel = yield* openProxyTunnel(proxy, `${hostname}:${targetPort}`, forTunnel).pipe(
+            Effect.mapError(({ cause }) => failed(cause))
+        );
     }
     const left = Math.max(1, deadline - (yield* Clock.currentTimeMillis));
     return yield* attempt((signal) => inspectRemoteCertificate(hostname, targetPort, left, tunnel, signal));
-});
+}, Effect.scoped);

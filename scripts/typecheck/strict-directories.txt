@@ -48,6 +48,8 @@ src/server/status-change.ts
 src/server/stored-time.ts
 src/server/notification-provider-registry.ts
 src/server/http-error-url.ts
+src/server/proxy-tunnel.ts
+src/server/proxy-validation.ts
 src/server/http-client.ts
 src/server/notification.ts
 src/server/apprise-program.ts
