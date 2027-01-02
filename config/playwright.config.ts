@@ -12,7 +12,11 @@ const chromiumExecutablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
 const reuseExistingServer = process.env.PLAYWRIGHT_REUSE_SERVER === "1";
 const desktopChrome = {
     ...devices["Desktop Chrome"],
-    ...(chromiumExecutablePath ? { launchOptions: { executablePath: chromiumExecutablePath } } : {}),
+    launchOptions: {
+        // Without a GPU, the blur behind a dialog takes a fifth of the CPU time of a test that opens dialogs.
+        args: ["--blink-settings=prefersReducedTransparency=true"],
+        ...(chromiumExecutablePath ? { executablePath: chromiumExecutablePath } : {}),
+    },
 };
 
 export default defineConfig({

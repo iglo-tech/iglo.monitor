@@ -11,7 +11,8 @@ function runGate(
     reader = "cat",
     shards = "1",
     files: Record<string, string> = {},
-    paths: Array<string> = []
+    paths: Array<string> = [],
+    part = ""
 ) {
     const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "verify-summary-")));
     onTestFinished(() => fs.rmSync(repo, { recursive: true, force: true }));
@@ -37,7 +38,7 @@ function runGate(
     fs.writeFileSync(env.BUN_BIN, `#!/bin/sh\n${bunStub}`, { mode: 0o755 });
     expect(Bun.spawnSync(["git", "init", "-q"], { cwd: repo, env }).exitCode).toBe(0);
     fs.writeFileSync(path.join(repo, "paths"), paths.join("\n"));
-    const mode = paths.length > 0 ? "--paths paths" : "";
+    const mode = paths.length > 0 ? "--paths paths" : part;
     const command = `{ sh scripts/verify ${mode}; echo "$?" > exit-code; } | { ${reader}; }`;
     const { stdout, stderr } = Bun.spawnSync(["sh", "-c", command], { cwd: repo, env });
     const exitCode = Number(fs.readFileSync(path.join(repo, "exit-code"), "utf8"));
@@ -479,3 +480,77 @@ describe("the paths of a push choose the tests:", () => {
         30_000
     );
 });
+
+/** Every command of the gate, without the scratch directory in it. The Playwright reports are numbered by shard. */
+const commands = (part: string) => {
+    const { repo, exitCode } = runGate(
+        `echo "\${IGLO_MONITOR_BINARY:+binary }$*" | sed "s#$TMPDIR#scratch#g" >> started`,
+        "cat",
+        "2",
+        {},
+        [],
+        part
+    );
+    expect(exitCode).toBe(0);
+    const started = fs.readFileSync(path.join(repo, "started"), "utf8").replaceAll(repo, "repo");
+    return new Set(started.trim().split("\n"));
+};
+
+const isBrowserTest = (command: string) => command.startsWith("x playwright test ");
+
+describe("the two parts of the gate that CI runs", () => {
+    // The end-to-end part does not need the binary, so it builds only what the binary build also makes.
+    const ownBuild = ["run build:kuma-db", "run build:frontend"];
+
+    test("start everything that the whole gate starts", () => {
+        const [full, browser, rest] = ["--full", "--only-e2e", "--without-e2e"].map(commands);
+        const parts = new Set([...browser!, ...rest!].filter((command) => !ownBuild.includes(command)));
+        expect([...parts].sort()).toEqual([...full!].sort());
+        expect([...browser!]).toEqual(expect.arrayContaining(ownBuild));
+        expect([...browser!].filter(isBrowserTest)).toHaveLength([...full!].filter(isBrowserTest).length);
+        expect([...rest!].filter(isBrowserTest)).toEqual([]);
+        expect([...rest!]).toContain("scripts/test/run-backend.ts coverage");
+    }, 60_000);
+
+    test("are both in the workflow", () => {
+        const workflow = Bun.YAML.parse(fs.readFileSync(path.join(projectRoot, ".github/workflows/ci.yml"), "utf8"));
+        expect(workflow).toMatchObject({
+            jobs: {
+                verify: {
+                    strategy: { "fail-fast": false, matrix: { part: ["--only-e2e", "--without-e2e"] } },
+                    steps: expect.arrayContaining([
+                        expect.objectContaining({ run: "scripts/verify ${{ matrix.part }}" }),
+                    ]),
+                },
+            },
+        });
+    });
+});
+
+test("a build that fails ends the gate before the tests, and its output is shown", () => {
+    const { exitCode, stdout, stderr } = runGate(`
+if [ "$1" = "scripts/build/build-binary.ts" ]; then
+    echo "a build error"
+    exit 1
+fi
+`);
+    expect(exitCode).toBe(1);
+    expect(stdout).toContain("a build error\n");
+    expect(stdout).not.toContain("verify: tests (parallel jobs)");
+    expect(stderr).toContain("verify: FAILED: build");
+}, 30_000);
+
+test("a check that fails stops the build that still runs", () => {
+    const { repo, exitCode } = runGate(`
+if [ "$1" = "scripts/build/build-binary.ts" ]; then
+    echo "$$" > build-pid
+    exec sleep 60
+elif [ "$1 $2" = "run typecheck" ]; then
+    while [ ! -s build-pid ]; do sleep 0.1; done
+    exit 1
+fi
+`);
+    expect(exitCode).toBe(1);
+    const pid = Number(fs.readFileSync(path.join(repo, "build-pid"), "utf8"));
+    expect(() => process.kill(pid, 0)).toThrow("ESRCH");
+}, 30_000);

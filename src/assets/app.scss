@@ -87,6 +87,10 @@ optgroup {
 
 .modal {
     backdrop-filter: blur(3px);
+
+    @media (prefers-reduced-transparency: reduce) {
+        backdrop-filter: none;
+    }
 }
 
 .modal-content {
