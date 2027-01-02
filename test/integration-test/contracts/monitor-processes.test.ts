@@ -5,9 +5,10 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { ContractServer, credentials, record } from "./harness";
+import { ContractServer, credentials, number, record } from "./harness";
 import type { Client, Fields } from "./harness";
-import { checkBeat, checkOnce, within, DOWN, UP } from "./monitor-checks";
+import { monitorPayload } from "./payloads";
+import { checkBeat, checkOnce, checkStored, within, DOWN, UP } from "./monitor-checks";
 
 setDefaultTimeout(60_000);
 
@@ -146,6 +147,27 @@ test("system-service", async () => {
     const hanging = await checkHanging("systemctl", { type: "system-service", system_service_name: "hang" });
     expect(hanging.status).toBe(DOWN);
     expect(hanging.msg).toMatchSnapshot("hang");
+});
+
+test("system-service with a name that starts with a dash", async () => {
+    const refused = { ok: false, msg: "Service name must not start with a dash" };
+    const service = { type: "system-service", system_service_name: "up", active: false };
+    expect(await client.request("add", monitorPayload({ ...service, system_service_name: "-dash" }))).toEqual(refused);
+
+    const { monitorID: id } = record(await client.request("add", monitorPayload(service)));
+    const edit = monitorPayload({ ...service, id, system_service_name: "-dash" });
+    expect(await client.request("editMonitor", edit)).toEqual(refused);
+    expect(server.row("SELECT system_service_name FROM monitor WHERE id = ?", number(id))).toEqual({
+        system_service_name: "up",
+    });
+
+    const stored = await checkStored(server, client, service, { system_service_name: "-dash" });
+    expect(stored).toMatchObject({ status: DOWN, msg: "Invalid service name. It must not start with a dash." });
+    expect(calls("systemctl")).not.toContain("is-active -dash");
+
+    // Only the type that uses the name refuses it.
+    const other = monitorPayload({ type: "manual", system_service_name: "-dash", active: false });
+    expect(await client.request("add", other)).toMatchObject({ ok: true });
 });
 
 test("ping", async () => {

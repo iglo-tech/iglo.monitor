@@ -136,6 +136,23 @@ test.describe("Monitor Form", () => {
         expect(await timeout.evaluate((input: HTMLInputElement) => input.checkValidity())).toBe(true);
     });
 
+    test("refuses a service name that starts with a dash", async ({ page }) => {
+        await page.goto("./add");
+        await login(page);
+        await selectMonitorType(page, "system-service");
+        await page.getByTestId("friendly-name-input").fill("service");
+        const name = page.locator("#system-service-name");
+        const isValid = () => name.evaluate((input: HTMLInputElement) => input.checkValidity());
+        await name.fill("-dash");
+        expect(await isValid()).toBe(false);
+        await page.getByTestId("save-button").click();
+        await expect(page).toHaveURL(/\/add$/);
+        await name.fill("my-service@1.service");
+        expect(await isValid()).toBe(true);
+        await page.getByTestId("save-button").click();
+        await page.waitForURL("**/dashboard/*");
+    });
+
     test("keeps the focus on the type select while the arrow keys go through the types", async ({ page }) => {
         await page.goto("./add");
         await login(page);
