@@ -169,7 +169,7 @@ test("each push waits for the alert of the one before it, and its events come af
     const id = await add("", { type: "push", pushToken: "order" });
     expect(await push("order")).toEqual([200, ok]);
     const release = hold("/hook");
-    const mark = client.mark();
+    const mark = await client.settle();
     const down = push("order", "?status=down");
     await isRequested("/hook");
     const up = push("order");
