@@ -1,5 +1,4 @@
-// @ts-nocheck
-
+import type { PlainBeat } from "@/server/monitor-record";
 import { describe, test, expect } from "bun:test";
 import { newMonitor } from "@/../test/monitors";
 import { unpackResponse } from "@/server/stored-response";
@@ -16,7 +15,7 @@ describe("Monitor response saving", () => {
     test("saveResponseData stores and truncates response", async () => {
         const monitor = newMonitor({ response_max_length: 5 });
 
-        const model = {};
+        const model: Pick<Partial<PlainBeat>, "response"> = {};
         await monitor.saveResponseData(model, "abcdef");
 
         expect(await unpackResponse(model.response)).toBe("abcde... (truncated)");
@@ -25,7 +24,7 @@ describe("Monitor response saving", () => {
     test("saveResponseData stringifies objects", async () => {
         const monitor = newMonitor({ response_max_length: RESPONSE_BODY_LENGTH_DEFAULT });
 
-        const model = {};
+        const model: Pick<Partial<PlainBeat>, "response"> = {};
         await monitor.saveResponseData(model, { ok: true });
 
         expect(await unpackResponse(model.response)).toBe(JSON.stringify({ ok: true }));

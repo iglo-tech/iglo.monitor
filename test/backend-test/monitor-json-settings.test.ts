@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { evaluateExpressionGroup } from "@/server/monitor-conditions/evaluator";
 import { ConditionExpressionGroup } from "@/server/monitor-conditions/expression";
-import { checkJsonSettings, describeJsonSettings, findSettingsError } from "@/server/monitor-json-settings";
+import { describeJsonSettings, findSettingsError, findUnsavableSetting } from "@/server/monitor-json-settings";
 import type { MonitorValues } from "@/server/monitor-record";
 import type { JsonSettingName } from "@/server/monitor-json-settings";
 import { isTimeOfDay } from "@/util/time";
@@ -51,27 +51,27 @@ describe.each(names)("%s", (name) => {
         const { value, unreadableSettings } = describeJsonSettings(monitor);
         expect([value(name), unreadableSettings]).toEqual([null, [name]]);
 
-        expect(() => checkJsonSettings(monitor, { [name]: null }, monitor)).toThrow("cannot be read");
-        expect(() => checkJsonSettings(monitor, {}, monitor)).not.toThrow();
+        expect(findUnsavableSetting(monitor, { [name]: null }, monitor)).toContain("cannot be read");
+        expect(findUnsavableSetting(monitor, {}, monitor)).toBeNull();
         const replaced = { [name]: JSON.parse(usable[columns[name]]) };
-        expect(() => checkJsonSettings({ ...usable }, replaced, monitor)).not.toThrow();
+        expect(findUnsavableSetting({ ...usable }, replaced, monitor)).toBeNull();
     });
 
     test("is refused with a value that nobody could read later", () => {
         const others: MonitorValues = { ...usable, [columns[name]]: undefined };
         for (const text of ['"text"', "5", "[null]", '[["nested"]]', "not json", "true"]) {
             const row = { ...others, [columns[name]]: text };
-            expect(() => checkJsonSettings(row, { [name]: "sent" }, usable)).toThrow(problems[name]);
-            expect(() => checkJsonSettings(row, {}, null)).toThrow(problems[name]);
+            expect(findUnsavableSetting(row, { [name]: "sent" }, usable)).toMatch(problems[name]);
+            expect(findUnsavableSetting(row, {}, null)).toMatch(problems[name]);
         }
-        expect(() => checkJsonSettings(others, {}, null)).not.toThrow();
-        expect(() => checkJsonSettings(usable, {}, usable)).not.toThrow();
+        expect(findUnsavableSetting(others, {}, null)).toBeNull();
+        expect(findUnsavableSetting(usable, {}, usable)).toBeNull();
     });
 });
 
 test.each(names)("%s is checked if the same unreadable value is sent again", (name) => {
     const monitor = { ...usable, [columns[name]]: '"text"' };
-    expect(() => checkJsonSettings(monitor, { [name]: "text" }, monitor)).toThrow(problems[name]);
+    expect(findUnsavableSetting(monitor, { [name]: "text" }, monitor)).toMatch(problems[name]);
 });
 
 test.each(["accepted_statuscodes", "kafkaProducerBrokers", "rabbitmqNodes"] as const)(
@@ -80,9 +80,9 @@ test.each(["accepted_statuscodes", "kafkaProducerBrokers", "rabbitmqNodes"] as c
         const saved = { ...usable, [columns[name]]: "[200]" };
         for (const text of ["[200]", "[ 200 ]", "[\n200]"]) {
             const previous = { ...usable, [columns[name]]: text };
-            expect(() => checkJsonSettings(saved, { [name]: [200] }, previous)).not.toThrow();
+            expect(findUnsavableSetting(saved, { [name]: [200] }, previous)).toBeNull();
             const changed = { ...usable, [columns[name]]: "[200,201]" };
-            expect(() => checkJsonSettings(changed, { [name]: [200, 201] }, previous)).toThrow(problems[name]);
+            expect(findUnsavableSetting(changed, { [name]: [200, 201] }, previous)).toMatch(problems[name]);
         }
     }
 );
@@ -110,7 +110,7 @@ test.each([
 test("numbers in the status codes stay readable, but new ones are refused", () => {
     const changed = { ...usable, accepted_statuscodes_json: "[404]" };
     const sent = { accepted_statuscodes: [404] };
-    expect(() => checkJsonSettings(changed, sent, usable)).toThrow("Accepted status codes are not all strings");
+    expect(findUnsavableSetting(changed, sent, usable)).toContain("Accepted status codes are not all strings");
     expect(describeJsonSettings(changed).unreadableSettings).toBeUndefined();
 });
 
