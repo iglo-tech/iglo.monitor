@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import grpc from "@grpc/grpc-js";
+import * as Effect from "effect/Effect";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { grpcTarget } from "@/../test/grpc-target";
 import { asClass } from "@/../test/prepared-checks";
@@ -122,7 +123,7 @@ test("the certificate of a site given by its address is read", async () => {
         ["::1", "[::1]"],
     ]) {
         const site = Bun.serve({ hostname: host, port: 0, tls: { cert, key }, fetch: () => new Response("ok") });
-        const inspected = await inspectRemoteCertificate(hostname, site.port, 2000);
+        const inspected = await Effect.runPromise(inspectRemoteCertificate(hostname, site.port, 2000));
         await site.stop(true);
         expect(inspected).toMatchObject({ certInfo: { subject: { CN: "address-stub.test" } } });
     }

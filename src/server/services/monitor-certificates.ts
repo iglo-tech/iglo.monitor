@@ -21,11 +21,11 @@ class NoticeFailed extends Schema.TaggedError<NoticeFailed>()("NoticeFailed", {
 }) {}
 
 export interface Certificate {
-    readonly subject: { readonly CN?: unknown };
+    readonly subject?: { readonly CN?: unknown };
     /** Such as "server" or "root CA". Globalping does not say it. */
-    readonly certType: string;
-    readonly daysRemaining: number;
-    readonly fingerprint256: string;
+    readonly certType?: string;
+    readonly daysRemaining?: number;
+    readonly fingerprint256?: string;
     readonly issuerCertificate?: Certificate | null;
 }
 
@@ -54,7 +54,7 @@ const defaultLimits = [7, 14, 21];
 function chainOf(certificate: Certificate, roots: ReadonlySet<string>) {
     const chain: Array<Certificate> = [];
     let next: Certificate | null | undefined = certificate;
-    while (next && !roots.has(next.fingerprint256)) {
+    while (next && !(next.fingerprint256 !== undefined && roots.has(next.fingerprint256))) {
         chain.push(next);
         next = next.issuerCertificate;
     }
@@ -131,7 +131,7 @@ export class MonitorCertificates extends Context.Service<
                     }
                     const notice = { of, limit };
                     underWay.add(notice);
-                    const text = `[${monitorName}][${String(address)}] ${certType} certificate ${String(subject.CN)} will expire in ${daysRemaining} days`;
+                    const text = `[${monitorName}][${String(address)}] ${certType ?? ""} certificate ${String(subject?.CN)} will expire in ${daysRemaining} days`;
                     let isSkipped = false;
                     yield* Effect.gen(function* () {
                         const taken = yield* Effect.forEach(notifications, (notification) =>
@@ -157,7 +157,7 @@ export class MonitorCertificates extends Context.Service<
                     const chain = chainOf(certInfo, yield* roots);
                     for (const limit of yield* readLimits) {
                         for (const certificate of chain) {
-                            if (certificate.daysRemaining <= limit) {
+                            if (certificate.daysRemaining !== undefined && certificate.daysRemaining <= limit) {
                                 yield* announce(seen, certificate, limit, notifications);
                             }
                         }

@@ -20,8 +20,7 @@
             "src/layouts/Layout.vue",
             "src/pages/DashboardHome.vue",
             "src/pages/Details.vue",
-            "src/pages/EditMonitor.vue",
-            "src/server/tls-cert.ts"
+            "src/pages/EditMonitor.vue"
         ]
     },
     "import/consistent-type-specifier-style": {
@@ -91,7 +90,6 @@
         "files": [
             "src/components/PingChart.vue",
             "src/components/TagsManager.vue",
-            "src/server/tls-cert.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/docker/monitors/mqtt.test.ts",
             "test/backend-test/monitors/tcp.test.ts"
@@ -111,8 +109,7 @@
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-http.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/server.ts",
-            "src/server/tls-cert.ts"
+            "src/server/server.ts"
         ]
     },
     "prefer-promise-reject-errors": {
@@ -241,8 +238,7 @@
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/server.ts",
-            "src/server/shared-helpers.ts",
-            "src/server/tls-cert.ts"
+            "src/server/shared-helpers.ts"
         ]
     },
     "typescript/no-unsafe-assignment": {
@@ -261,7 +257,6 @@
             "src/server/monitor-types/websocket-upgrade.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
-            "src/server/tls-cert.ts",
             "test/manual-test-grpc/simple-grpc-server.ts"
         ]
     },
@@ -273,10 +268,8 @@
             "scripts/build/smoke-aot.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/tcp.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
-            "src/server/tls-cert.ts",
             "test/backend-test/composition-root.test.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/http-client.test.ts",
@@ -298,10 +291,8 @@
             "src/server/docker.ts",
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/monitor-types/tcp.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
-            "src/server/tls-cert.ts",
             "test/manual-test-grpc/simple-grpc-server.ts"
         ]
     },
@@ -312,7 +303,6 @@
             "src/server/iglo-monitor-server.ts",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
-            "src/server/tls-cert.ts",
             "test/backend-test/compiled-loader-smoke.ts",
             "test/backend-test/db-lifecycle-injection.test.ts",
             "test/backend-test/http-client.test.ts",
@@ -416,7 +406,6 @@
             "src/pages/EditMaintenance.vue",
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/proxy-validation.ts",
-            "src/server/tls-cert.ts",
             "test/backend-test/docker/monitors/mssql.test.ts",
             "test/backend-test/docker/monitors/mysql.test.ts",
             "test/backend-test/docker/monitors/postgres.test.ts",
@@ -462,7 +451,6 @@
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "src/server/process-helper.ts",
             "src/server/shared-helpers.ts",
-            "src/server/tls-cert.ts",
             "test/backend-test/monitors/tcp.test.ts",
             "test/prepare-test-server.ts"
         ]
@@ -493,7 +481,7 @@
     },
     "unicorn/prefer-single-call": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
-        "files": ["src/server/monitor-types/real-browser-monitor-type.ts", "src/server/tls-cert.ts"]
+        "files": ["src/server/monitor-types/real-browser-monitor-type.ts"]
     },
     "unicorn/prefer-string-raw": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
@@ -507,7 +495,7 @@
     },
     "unicorn/prefer-string-replace-all": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",
-        "files": ["src/server/monitor-http.ts", "src/server/tls-cert.ts"]
+        "files": ["src/server/monitor-http.ts"]
     },
     "unicorn/prefer-string-slice": {
         "reason": "temporary: not mechanical, because substring and slice treat negative and reversed indexes differently",

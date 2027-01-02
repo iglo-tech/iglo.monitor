@@ -120,7 +120,6 @@ src/server/monitor-types/monitor-type.ts	0	nocheck
 src/server/monitor-types/real-browser-monitor-type.ts	0	nocheck
 src/server/server.ts	0	nocheck
 src/server/shared-helpers.ts	0	nocheck
-src/server/tls-cert.ts	0	nocheck
 test/backend-test/check-translations.test.ts	1
 test/backend-test/composition-root.test.ts	0	nocheck
 test/backend-test/db-lifecycle-injection.test.ts	0	nocheck

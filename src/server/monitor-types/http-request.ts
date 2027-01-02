@@ -213,5 +213,5 @@ export const readCertificate = Effect.fnUntraced(function* (
         );
     }
     const left = Math.max(1, deadline - (yield* Clock.currentTimeMillis));
-    return yield* attempt((signal) => inspectRemoteCertificate(hostname, targetPort, left, tunnel, signal));
+    return yield* inspectRemoteCertificate(hostname, targetPort, left, tunnel);
 }, Effect.scoped);

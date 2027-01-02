@@ -8,7 +8,7 @@ const login = { auth: true, username: "user", password: "proxy-password" };
 const result = await Effect.runPromise(
     Effect.scoped(
         openProxyTunnel({ protocol: "https", host, port: Number(port), ...login }, `${target}:443`, 10_000).pipe(
-            Effect.flatMap((tunnel) => Effect.promise(() => inspectRemoteCertificate(target, 443, 10_000, tunnel)))
+            Effect.flatMap((tunnel) => inspectRemoteCertificate(target, 443, 10_000, tunnel))
         )
     )
 ).then(

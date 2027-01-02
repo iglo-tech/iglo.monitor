@@ -96,7 +96,9 @@ test("a site that keeps sending does not keep the connection of the inspection o
     });
     const address = server.address();
     const port = typeof address === "object" && address !== null ? address.port : 0;
-    expect(await inspectRemoteCertificate("localhost", port, 1000)).toMatchObject({ certInfo: expect.anything() });
+    expect(await Effect.runPromise(inspectRemoteCertificate("localhost", port, 1000))).toMatchObject({
+        certInfo: expect.anything(),
+    });
     await until(() => opened === 1 && closed === 1, "the connection stays open");
     server.close();
 }, 30_000);

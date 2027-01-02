@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
@@ -12,6 +15,7 @@ import {
     inspectRemoteCertificate,
     rootCertificatesFingerprints,
 } from "@/server/tls-cert";
+import type { PeerCertificateLink } from "@/server/tls-cert";
 
 const fixtures = path.join(import.meta.dirname, "../integration-test/contracts/fixtures");
 const stubCert = fs.readFileSync(path.join(fixtures, "address.crt"), "utf8");
@@ -31,7 +35,7 @@ interface SyntheticCert {
     issuerCertificate?: SyntheticCert | null;
 }
 
-const fakeSocket = (cert: unknown, authorized = false) => ({
+const fakeSocket = (cert: PeerCertificateLink, authorized = false) => ({
     authorized,
     getPeerCertificate: () => cert,
 });
@@ -59,12 +63,12 @@ describe("getDaysRemaining", () => {
 
 describe("checkCertificate", () => {
     test("returns null when no socket is provided", () => {
-        expect(checkCertificate(null)).toBeNull();
-        expect(checkCertificate(undefined)).toBeNull();
+        expect(Effect.runSync(checkCertificate(null))).toBeNull();
+        expect(Effect.runSync(checkCertificate(undefined))).toBeNull();
     });
 
     test("returns the raw empty object when the peer certificate has no validity dates", () => {
-        const result = checkCertificate(fakeSocket({}, false));
+        const result = Effect.runSync(checkCertificate(fakeSocket({}, false)));
         expect(result).toEqual({ valid: false, certInfo: {} });
     });
 
@@ -74,7 +78,7 @@ describe("checkCertificate", () => {
         });
         self.issuerCertificate = self;
 
-        const result = checkCertificate(fakeSocket(self, true));
+        const result = Effect.runSync(checkCertificate(fakeSocket(self, true)));
         expect(result).not.toBeNull();
         expect(result?.valid).toBe(true);
         expect(result?.certInfo).toMatchObject({
@@ -89,7 +93,7 @@ describe("checkCertificate", () => {
 
     test("marks a single certificate with null issuerCertificate as self-signed", () => {
         const self = makeCert({ issuerCertificate: null });
-        const result = checkCertificate(fakeSocket(self, false));
+        const result = Effect.runSync(checkCertificate(fakeSocket(self, false)));
         expect(result).toMatchObject({
             valid: false,
             certInfo: {
@@ -126,7 +130,7 @@ describe("checkCertificate", () => {
             issuerCertificate: intermediate,
         });
 
-        const result = checkCertificate(fakeSocket(leaf, true));
+        const result = Effect.runSync(checkCertificate(fakeSocket(leaf, true)));
         expect(result).toMatchObject({
             valid: true,
             certInfo: {
@@ -153,7 +157,9 @@ describe("checkCertificate", () => {
             current.issuerCertificate = next;
             current = next;
         }
-        expect(() => checkCertificate(fakeSocket(leaf, false))).toThrow("Dead loop occurred in parseCertificateInfo");
+        const error = Effect.runSync(Effect.flip(checkCertificate(fakeSocket(leaf, false))));
+        expect(error._tag).toBe("CertificateChainError");
+        expect(error.message).toBe("Dead loop occurred in parseCertificateInfo");
     });
 });
 
@@ -224,21 +230,12 @@ describe("inspectRemoteCertificate", () => {
 
     test("returns null for an empty hostname and destroys any provided tunnel", async () => {
         const tunnel = new net.Socket();
-        expect(await inspectRemoteCertificate("", tlsPort, 1000, tunnel)).toBeNull();
-        expect(tunnel.destroyed).toBe(true);
-    });
-
-    test("returns null when already aborted and destroys any provided tunnel", async () => {
-        const tunnel = new net.Socket();
-        const controller = new AbortController();
-        controller.abort();
-
-        expect(await inspectRemoteCertificate("localhost", tlsPort, 1000, tunnel, controller.signal)).toBeNull();
+        expect(await Effect.runPromise(inspectRemoteCertificate("", tlsPort, 1000, tunnel))).toBeNull();
         expect(tunnel.destroyed).toBe(true);
     });
 
     test("inspects a live TLS server directly and through an existing TCP tunnel", async () => {
-        const direct = await inspectRemoteCertificate("localhost", tlsPort, 2000);
+        const direct = await Effect.runPromise(inspectRemoteCertificate("localhost", tlsPort, 2000));
         expect(direct).toMatchObject({
             valid: false,
             certInfo: {
@@ -252,7 +249,7 @@ describe("inspectRemoteCertificate", () => {
             const socket = net.connect({ host: "127.0.0.1", port: tlsPort }, () => resolve(socket));
             socket.once("error", reject);
         });
-        const tunneled = await inspectRemoteCertificate("localhost", tlsPort, 2000, tunnel);
+        const tunneled = await Effect.runPromise(inspectRemoteCertificate("localhost", tlsPort, 2000, tunnel));
         expect(tunneled).toMatchObject({
             valid: false,
             certInfo: {
@@ -272,7 +269,7 @@ describe("inspectRemoteCertificate", () => {
         const unusedPort = typeof address === "object" && address !== null ? address.port : 0;
         closed.close();
 
-        expect(await inspectRemoteCertificate("127.0.0.1", unusedPort, 2000)).toBeNull();
+        expect(await Effect.runPromise(inspectRemoteCertificate("127.0.0.1", unusedPort, 2000))).toBeNull();
     });
 
     test("returns null and closes the connection when the peer never completes the TLS handshake", async () => {
@@ -291,24 +288,24 @@ describe("inspectRemoteCertificate", () => {
         const address = silent.address();
         const port = typeof address === "object" && address !== null ? address.port : 0;
         try {
-            expect(await inspectRemoteCertificate("127.0.0.1", port, 250)).toBeNull();
+            expect(await Effect.runPromise(inspectRemoteCertificate("127.0.0.1", port, 250))).toBeNull();
             await until(() => opened === 1 && closed === 1, "the silent connection stays open");
         } finally {
             silent.close();
         }
     });
 
-    test("destroys the socket promptly when aborted mid-handshake", async () => {
+    test("destroys the socket promptly when interrupted mid-handshake", async () => {
         let opened = 0;
         let closed = 0;
-        const controller = new AbortController();
+        let interrupt: (() => void) | undefined;
         const silent = net.createServer((socket) => {
             opened++;
             socket.on("error", () => socket.destroy());
             socket.on("end", () => socket.destroy());
             socket.on("close", () => closed++);
             socket.resume();
-            controller.abort();
+            interrupt?.();
         });
         await new Promise<void>((resolve) => {
             silent.listen(0, "127.0.0.1", resolve);
@@ -316,8 +313,11 @@ describe("inspectRemoteCertificate", () => {
         const address = silent.address();
         const port = typeof address === "object" && address !== null ? address.port : 0;
         try {
-            expect(await inspectRemoteCertificate("127.0.0.1", port, 5000, undefined, controller.signal)).toBeNull();
-            await until(() => opened === 1 && closed === 1, "the aborted connection stays open");
+            const fiber = Effect.runFork(inspectRemoteCertificate("127.0.0.1", port, 5000));
+            interrupt = () => fiber.interruptUnsafe();
+            const exit = await Effect.runPromise(Fiber.await(fiber));
+            expect(Exit.isSuccess(exit)).toBe(false);
+            await until(() => opened === 1 && closed === 1, "the interrupted connection stays open");
         } finally {
             silent.close();
         }
@@ -347,7 +347,7 @@ describe("inspectRemoteCertificate", () => {
                 ["127.0.0.1", false],
             ] as const) {
                 greetings.length = 0;
-                expect(await inspectRemoteCertificate(host, port, 1000)).toBeNull();
+                expect(await Effect.runPromise(inspectRemoteCertificate(host, port, 1000))).toBeNull();
                 expect(greetings).toHaveLength(1);
                 expect(greetings[0]?.includes(host)).toBe(expected);
             }

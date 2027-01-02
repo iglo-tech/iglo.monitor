@@ -1,222 +1,313 @@
-// @ts-nocheck
-
-import { log, logSettings } from "@/server/logger";
-import tls from "tls";
-import { isIP } from "node:net";
-import dayjs from "dayjs";
 import crypto, { X509Certificate } from "node:crypto";
-import dayjsPlugin_19 from "dayjs/plugin/utc";
+import { isIP } from "node:net";
+import type { Socket } from "node:net";
+import tls from "node:tls";
+import dayjs from "dayjs";
+import dayjsUtc from "dayjs/plugin/utc";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { logSettings } from "@/server/logger";
+import { errorMessage } from "@/server/services/error-message";
+import { logModule } from "@/server/services/logging";
 
-dayjs.extend(dayjsPlugin_19);
+dayjs.extend(dayjsUtc);
 
 // ssl-checker by @dyaa
-//https://github.com/dyaa/ssl-checker/blob/master/src/index.ts
+// https://github.com/dyaa/ssl-checker/blob/master/src/index.ts
 
-/**
- * Get number of days between two dates
- * @param {Date} validFrom Start date
- * @param {Date} validTo End date
- * @returns {number} Number of days
- */
-const getDaysBetween = (validFrom, validTo) => Math.round(Math.abs(+validFrom - +validTo) / 8.64e7);
+export type CertificateType = "self-signed" | "root CA" | "server" | "intermediate CA";
 
-/**
- * Get days remaining from a time range
- * @param {Date} validFrom Start date
- * @param {Date} validTo End date
- * @returns {number} Number of days remaining
- */
-export const getDaysRemaining = (validFrom, validTo) => {
-    const daysRemaining = getDaysBetween(validFrom, validTo);
-    if (new Date(validTo).getTime() < new Date().getTime()) {
+export interface PeerCertificateLink {
+    readonly subject?: { readonly CN?: unknown };
+    readonly issuer?: { readonly CN?: unknown };
+    readonly valid_from?: string;
+    readonly valid_to?: string;
+    readonly fingerprint?: string;
+    readonly fingerprint256?: string;
+    readonly subjectaltname?: string;
+    readonly issuerCertificate?: PeerCertificateLink | null;
+}
+
+export interface ParsedCertificate extends Omit<PeerCertificateLink, "issuerCertificate"> {
+    validTo?: Date;
+    validFor?: Array<string>;
+    daysRemaining?: number;
+    certType?: CertificateType;
+    issuerCertificate?: ParsedCertificate | null;
+}
+
+export interface CertificateCheckResult {
+    readonly valid: boolean;
+    readonly certInfo: ParsedCertificate;
+}
+
+export interface CertificateSocket {
+    readonly authorized?: boolean;
+    getPeerCertificate(detailed: true): PeerCertificateLink;
+}
+
+/** Raised when a peer certificate chain exceeds the maximum depth of 500 links. */
+export class CertificateChainError extends Schema.TaggedError<CertificateChainError>()("CertificateChainError", {
+    message: Schema.String,
+}) {}
+
+const ISRG_CROSS_SIGNED_FINGERPRINTS = [
+    // ISRG X1 cross-signed with DST X3
+    "6D:99:FB:26:5E:B1:C5:B3:74:47:65:FC:BC:64:8F:3C:D8:E1:BF:FA:FD:C4:C2:F9:9B:9D:47:CF:7F:F1:C2:4F",
+    // ISRG X2 cross-signed with ISRG X1
+    "8B:05:B6:8C:C6:59:E5:ED:0F:CB:38:F2:C9:42:FB:FD:20:0E:6F:2F:F9:F8:5D:63:C6:99:4E:F5:E0:B0:27:01",
+] as const;
+
+const getDaysBetween = (validFrom: Date, validTo: Date) =>
+    Math.round(Math.abs(validFrom.getTime() - validTo.getTime()) / 8.64e7);
+
+/** Get days remaining from a time range. */
+export const getDaysRemaining = (validFrom: Date | string | number, validTo: Date | string | number): number => {
+    const from = new Date(validFrom);
+    const to = new Date(validTo);
+    const daysRemaining = getDaysBetween(from, to);
+    if (to.getTime() < Date.now()) {
         return -daysRemaining;
     }
     return daysRemaining;
 };
 
 /**
- * Fix certificate info for display
- * @param {object} info The chain obtained from getPeerCertificate()
- * @returns {object} An object representing certificate information
- * @throws The certificate chain length exceeded 500.
+ * Fix certificate info for display.
+ * Fails with `CertificateChainError` if the certificate chain length exceeds 500.
  */
-const parseCertificateInfo = function (info) {
-    let link = info;
-    let i = 0;
+const parseCertificateInfo = Effect.fnUntraced(
+    function* (info: PeerCertificateLink) {
+        const now = dayjs.utc(yield* Clock.currentTimeMillis);
+        const existingList = new Set<string>();
+        const chain: Array<ParsedCertificate> = [];
+        let link: PeerCertificateLink | null | undefined = info;
 
-    const existingList = {};
+        for (let i = 0; link !== null && link !== undefined; i++) {
+            yield* Effect.logDebug(`[${i}] ${String(link.fingerprint)}`);
 
-    while (link) {
-        log.debug("cert", `[${i}] ${link.fingerprint}`);
+            if (!link.valid_from || !link.valid_to) {
+                const raw: ParsedCertificate = link;
+                if (chain.length === 0) {
+                    return raw;
+                }
+                const previous = chain.at(-1);
+                if (previous) {
+                    previous.issuerCertificate = raw;
+                }
+                break;
+            }
 
-        if (!link.valid_from || !link.valid_to) {
-            break;
+            const validTo = new Date(link.valid_to);
+            const validFor = link.subjectaltname?.replaceAll(/DNS:|IP Address:/g, "").split(", ");
+            const daysRemaining = dayjs.utc(validTo).diff(now, "day");
+            existingList.add(String(link.fingerprint));
+
+            const next: PeerCertificateLink | null | undefined = link.issuerCertificate;
+            const isEnd = next === null || next === undefined;
+            const isLoop = !isEnd && existingList.has(String(next.fingerprint));
+            if (isLoop) {
+                // A root CA certificate is typically signed by itself, so issuerCertificate references itself.
+                yield* Effect.logDebug(`[Last] ${String(next.fingerprint)}`);
+            }
+            const certType: CertificateType =
+                isEnd || isLoop ? (i === 0 ? "self-signed" : "root CA") : i === 0 ? "server" : "intermediate CA";
+
+            const parsed: ParsedCertificate = {
+                ...link,
+                validTo,
+                validFor,
+                daysRemaining,
+                certType,
+                issuerCertificate: null,
+            };
+            const previous = chain.at(-1);
+            if (previous) {
+                previous.issuerCertificate = parsed;
+            }
+            chain.push(parsed);
+
+            if (isEnd || isLoop) {
+                break;
+            }
+
+            // Should be no use, but just in case.
+            if (i > 500) {
+                return yield* new CertificateChainError({ message: "Dead loop occurred in parseCertificateInfo" });
+            }
+            link = next;
         }
-        link.validTo = new Date(link.valid_to);
-        link.validFor = link.subjectaltname?.replace(/DNS:|IP Address:/g, "").split(", ");
-        link.daysRemaining = dayjs.utc(link.validTo).diff(dayjs.utc(), "day");
 
-        existingList[link.fingerprint] = true;
+        const fallback: ParsedCertificate = info;
+        return chain[0] ?? fallback;
+    },
+    Effect.annotateLogs(logModule("cert"))
+);
 
-        // Move up the chain until loop is encountered
-        if (link.issuerCertificate == null) {
-            link.certType = i === 0 ? "self-signed" : "root CA";
-            break;
-        } else if (link.issuerCertificate.fingerprint in existingList) {
-            // a root CA certificate is typically "signed by itself"  (=> "self signed certificate") and thus the "issuerCertificate" is a reference to itself.
-            log.debug("cert", `[Last] ${link.issuerCertificate.fingerprint}`);
-            link.certType = i === 0 ? "self-signed" : "root CA";
-            link.issuerCertificate = null;
-            break;
-        } else {
-            link.certType = i === 0 ? "server" : "intermediate CA";
-            link = link.issuerCertificate;
-        }
+/** Formats an already-read peer certificate chain. */
+export const parsePeerCertificate: (
+    info: PeerCertificateLink,
+    authorized: boolean
+) => Effect.Effect<CertificateCheckResult, CertificateChainError> = Effect.fnUntraced(function* (
+    info: PeerCertificateLink,
+    authorized: boolean
+) {
+    const startTime = yield* Clock.currentTimeMillis;
 
-        // Should be no use, but just in case.
-        if (i > 500) {
-            throw new Error("Dead loop occurred in parseCertificateInfo");
-        }
-        i++;
+    yield* Effect.logDebug("Parsing Certificate Info").pipe(Effect.annotateLogs(logModule("cert")));
+    const certInfo = yield* parseCertificateInfo(info);
+
+    if (logSettings.printTimings) {
+        const elapsed = (yield* Clock.currentTimeMillis) - startTime;
+        yield* Effect.logDebug(`Cert Info Query Time: ${elapsed}ms`).pipe(Effect.annotateLogs(logModule("monitor")));
     }
 
-    return info;
-};
+    return {
+        valid: authorized,
+        certInfo,
+    };
+});
 
-/**
- * Check if certificate is valid
- * @param {tls.TLSSocket} socket TLSSocket, which may or may not be connected
- * @returns {null | {valid: boolean, certInfo: object}} Object containing certificate information
- */
-export function checkCertificate(socket) {
-    let certInfoStartTime = dayjs().valueOf();
-
-    // Return null if there is no socket
-    if (socket === undefined || socket == null) {
+/** Check if a TLS socket's peer certificate is valid and parse its chain. */
+export const checkCertificate: (
+    socket: CertificateSocket | null | undefined
+) => Effect.Effect<CertificateCheckResult | null, CertificateChainError> = Effect.fnUntraced(function* (
+    socket: CertificateSocket | null | undefined
+) {
+    if (socket === undefined || socket === null) {
         return null;
     }
 
     const info = socket.getPeerCertificate(true);
-    const valid = socket.authorized || false;
+    const valid = Boolean(socket.authorized);
+    return yield* parsePeerCertificate(info, valid);
+});
 
-    log.debug("cert", "Parsing Certificate Info");
-    const parsedInfo = parseCertificateInfo(info);
+class ConnectFailed extends Schema.TaggedError<ConnectFailed>()("ConnectFailed", {
+    phase: Schema.Literals(["connect", "socket", "closed"]),
+    message: Schema.String,
+}) {}
 
-    if (logSettings.printTimings) {
-        log.debug("monitor", "Cert Info Query Time: " + (dayjs().valueOf() - certInfoStartTime) + "ms");
-    }
+const openTlsSocket = (hostname: string, port: number, tunnel?: Socket) =>
+    Effect.try({
+        try: () => {
+            const address = hostname.replaceAll(/^\[|\]$/g, "");
+            // oxlint-disable-next-line typescript/no-unsafe-assignment -- tsgolint reads `tls.connect` as an error type, tsc does not.
+            const socket: tls.TLSSocket = tls.connect({
+                ...(tunnel ? { socket: tunnel } : { port }),
+                host: address,
+                // An address must not be sent as the server name. The certificate is then checked for the host.
+                servername: isIP(address) ? "" : hostname,
+                rejectUnauthorized: false,
+            });
+            // Prevent unhandled error events if the socket fails before or after handshake listeners run.
+            socket.on("error", () => {});
+            return socket;
+        },
+        catch: (cause) => {
+            tunnel?.destroy();
+            return new ConnectFailed({ phase: "connect", message: errorMessage(cause) });
+        },
+    });
 
-    return {
-        valid: valid,
-        certInfo: parsedInfo,
-    };
-}
+const awaitHandshake = (socket: tls.TLSSocket) =>
+    Effect.callback<tls.TLSSocket, ConnectFailed>((resume) => {
+        socket.once("secureConnect", () => resume(Effect.succeed(socket)));
+        socket.on("error", (error: Error) => {
+            resume(Effect.fail(new ConnectFailed({ phase: "socket", message: error.message })));
+        });
+        socket.once("close", () => {
+            resume(Effect.fail(new ConnectFailed({ phase: "closed", message: "closed" })));
+        });
+    });
 
 /**
  * Inspect TLS certificate chain for a hostname:port using a dedicated TLS socket.
  * Used by the Bun fetch HTTP path, which cannot attach cert data to the request.
- * @param {string} hostname Target host
- * @param {number} [port=443] Target port
- * @param {number} [timeoutMs=10000] Limit for the whole inspection
- * @param {object} [tunnel] Connection to the target through a proxy, used instead of a direct one
- * @param {AbortSignal} [signal] Ends the inspection
- * @returns {Promise<{valid: boolean, certInfo: object}|null>}
  */
-export function inspectRemoteCertificate(hostname, port = 443, timeoutMs = 10000, tunnel?, signal?: AbortSignal) {
-    return new Promise((resolve) => {
-        if (!hostname || signal?.aborted) {
+export const inspectRemoteCertificate: (
+    hostname: string,
+    port?: number,
+    timeoutMs?: number,
+    tunnel?: Socket
+) => Effect.Effect<CertificateCheckResult | null> = Effect.fnUntraced(
+    function* (hostname: string, port = 443, timeoutMs = 10_000, tunnel?: Socket) {
+        if (!hostname) {
             tunnel?.destroy();
-            resolve(null);
-            return;
+            return null;
         }
 
-        let settled = false;
-        const finish = (value) => {
-            if (settled) {
-                return;
-            }
-            settled = true;
-            resolve(value);
-        };
+        const none: CertificateCheckResult | null = null;
+        const inspect = Effect.acquireUseRelease(
+            openTlsSocket(hostname, port, tunnel),
+            (socket) =>
+                awaitHandshake(socket).pipe(
+                    Effect.flatMap((connected) =>
+                        checkCertificate(connected).pipe(
+                            Effect.catch((error) =>
+                                Effect.logDebug(
+                                    `Certificate inspection failed for ${hostname}:${port}: ${error.message}`
+                                ).pipe(Effect.as(none))
+                            )
+                        )
+                    )
+                ),
+            // Deferring past the synchronous `secureConnect` callback lets Bun close the underlying socket cleanly.
+            (socket) =>
+                Effect.andThen(
+                    Effect.yieldNow,
+                    Effect.sync(() => socket.destroy())
+                )
+        );
 
-        const address = hostname.replace(/^\[|\]$/g, "");
-        let socket;
-        try {
-            socket = tls.connect(
-                {
-                    ...(tunnel ? { socket: tunnel } : { port }),
-                    host: address,
-                    // An address must not be sent as the server name. The certificate is then checked for the host.
-                    servername: isIP(address) ? "" : hostname,
-                    rejectUnauthorized: false,
-                },
-                () => {
-                    try {
-                        finish(checkCertificate(socket));
-                    } catch (error) {
-                        log.debug("cert", `Certificate inspection failed for ${hostname}:${port}: ${error.message}`);
-                        finish(null);
-                    } finally {
-                        socket.end();
-                    }
+        return yield* inspect.pipe(
+            Effect.timeoutOrElse({
+                duration: Math.max(0, timeoutMs),
+                orElse: () => Effect.succeed(none),
+            }),
+            Effect.catch((error) => {
+                if (error.phase === "connect") {
+                    return Effect.logDebug(`Certificate connect failed for ${hostname}:${port}: ${error.message}`).pipe(
+                        Effect.as(none)
+                    );
                 }
-            );
-        } catch (error) {
-            log.debug("cert", `Certificate connect failed for ${hostname}:${port}: ${error.message}`);
-            tunnel?.destroy();
-            finish(null);
-            return;
-        }
-
-        // Not `socket.setTimeout`: a site that keeps sending would keep the connection open after the inspection.
-        const timer = setTimeout(() => {
-            socket.destroy();
-            finish(null);
-        }, timeoutMs);
-        const stop = () => {
-            socket.destroy();
-            finish(null);
-        };
-        signal?.addEventListener("abort", stop, { once: true });
-        socket.on("error", (error) => {
-            log.debug("cert", `Certificate socket error for ${hostname}:${port}: ${error.message}`);
-            finish(null);
-        });
-        socket.on("close", () => {
-            clearTimeout(timer);
-            signal?.removeEventListener("abort", stop);
-            finish(null);
-        });
-    });
-}
+                if (error.phase === "socket") {
+                    return Effect.logDebug(`Certificate socket error for ${hostname}:${port}: ${error.message}`).pipe(
+                        Effect.as(none)
+                    );
+                }
+                return Effect.succeed(none);
+            })
+        );
+    },
+    Effect.annotateLogs(logModule("cert"))
+);
 
 /**
  * Checks if the certificate is valid for the provided hostname.
- * Defaults to true if feature `X509Certificate` is not available, or input is not valid.
- * @param {Buffer} certBuffer - The certificate buffer.
- * @param {string} hostname - The hostname to compare against.
- * @returns {boolean} True if the certificate is valid for the provided hostname, false otherwise.
+ * Defaults to true if input is empty or not provided.
  */
-export function checkCertificateHostname(certBuffer, hostname) {
-    if (!X509Certificate || !certBuffer || !hostname) {
+export function checkCertificateHostname(
+    certBuffer: string | Buffer | Uint8Array | null | undefined,
+    hostname: string | null | undefined
+): boolean {
+    if (!certBuffer || !hostname) {
         return true;
     }
 
-    let certObject = new X509Certificate(certBuffer);
+    const certObject = new X509Certificate(certBuffer);
     return certObject.checkHost(hostname) !== undefined;
 }
 
-/**
- * Returns an array of SHA256 fingerprints for all known root certificates.
- * @returns {Set} A set of SHA256 fingerprints.
- */
-export const rootCertificatesFingerprints = () => {
-    let fingerprints = tls.rootCertificates.map((cert) => {
-        let certLines = cert.split("\n");
+/** Returns a set of SHA256 fingerprints for all known root certificates. */
+export const rootCertificatesFingerprints = (): Set<string> => {
+    const fingerprints = tls.rootCertificates.map((cert) => {
+        const certLines = cert.split("\n");
         certLines.shift();
         certLines.pop();
-        let certBody = certLines.join("");
-        let buf = Buffer.from(certBody, "base64");
+        const certBody = certLines.join("");
+        const buf = Buffer.from(certBody, "base64");
 
         const shasum = crypto.createHash("sha256");
         shasum.update(buf);
@@ -224,27 +315,8 @@ export const rootCertificatesFingerprints = () => {
         return shasum
             .digest("hex")
             .toUpperCase()
-            .replace(/(.{2})(?!$)/g, "$1:");
+            .replaceAll(/(.{2})(?!$)/g, "$1:");
     });
 
-    fingerprints.push(
-        "6D:99:FB:26:5E:B1:C5:B3:74:47:65:FC:BC:64:8F:3C:D8:E1:BF:FA:FD:C4:C2:F9:9B:9D:47:CF:7F:F1:C2:4F"
-    ); // ISRG X1 cross-signed with DST X3
-    fingerprints.push(
-        "8B:05:B6:8C:C6:59:E5:ED:0F:CB:38:F2:C9:42:FB:FD:20:0E:6F:2F:F9:F8:5D:63:C6:99:4E:F5:E0:B0:27:01"
-    ); // ISRG X2 cross-signed with ISRG X1
-
-    return new Set(fingerprints);
+    return new Set([...fingerprints, ...ISRG_CROSS_SIGNED_FINGERPRINTS]);
 };
-
-// For unit test, export functions
-export const __test = process.env.TEST_BACKEND
-    ? {
-          parseCertificateInfo,
-      }
-    : undefined;
-export const __getPrivateFunction = process.env.TEST_BACKEND
-    ? (functionName) => {
-          return __test[functionName];
-      }
-    : undefined;

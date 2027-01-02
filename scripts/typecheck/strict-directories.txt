@@ -53,6 +53,7 @@ src/server/proxy-validation.ts
 src/server/http-client.ts
 src/server/notification.ts
 src/server/apprise-program.ts
+src/server/tls-cert.ts
 src/server/bun-response.ts
 src/server/embedded-assets.ts
 src/server/routers

@@ -10,7 +10,8 @@ import { CheckFailed, checkFailed } from "@/server/monitor-types/check";
 import type { MonitorCheck } from "@/server/monitor-types/check";
 import { attempt, withConnection } from "@/server/monitor-types/connection";
 import { pending } from "@/server/monitor-types/pending";
-import { checkCertificate } from "@/server/tls-cert";
+import { checkCertificate, parsePeerCertificate } from "@/server/tls-cert";
+import type { CertificateCheckResult, PeerCertificateLink } from "@/server/tls-cert";
 
 /**
  * TLS alert codes, see https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-6
@@ -222,14 +223,10 @@ function startTls(port: number, host: string | undefined, timeoutMs: number) {
 
 /** Reads the certificate, over an open connection if there is one. */
 function handshake(options: tls.ConnectionOptions, timeoutMs: number) {
-    const socket = tls.connect(options);
-    const { outcome, succeed, fail } = pending<ReturnType<typeof checkCertificate>>();
+    const socket: tls.TLSSocket = tls.connect(options);
+    const { outcome, succeed, fail } = pending<tls.TLSSocket>();
     socket.on("secureConnect", () => {
-        try {
-            succeed(checkCertificate(socket));
-        } catch (error) {
-            fail(error);
-        }
+        succeed(socket);
     });
     socket.on("error", fail);
     socket.setTimeout(timeoutMs, () => {
@@ -243,14 +240,14 @@ interface AlertAnswer {
     /** Whether the server let the client in. */
     readonly isAccepted: boolean;
     readonly ping: number;
-    readonly info: ReturnType<typeof checkCertificate> | null;
+    readonly peer: { readonly certificate: PeerCertificateLink; readonly authorized: boolean } | null;
     readonly message: string;
 }
 
 /** Connects with TLS and waits for an alert, also for a short time after the handshake. */
 function awaitAlert(options: tls.ConnectionOptions, timeoutMs: number, readsCertificate: boolean) {
     const start = Date.now();
-    const socket = tls.connect(options);
+    const socket: tls.TLSSocket = tls.connect(options);
     const timers: Array<ReturnType<typeof setTimeout>> = [];
     let accepted: AlertAnswer | undefined;
 
@@ -278,15 +275,15 @@ function awaitAlert(options: tls.ConnectionOptions, timeoutMs: number, readsCert
             clearTimeout(timer);
         }
         socket.setTimeout(0);
-        let info: AlertAnswer["info"] = null;
+        let peer: AlertAnswer["peer"] = null;
         if (readsCertificate) {
             try {
-                info = checkCertificate(socket);
+                peer = { certificate: socket.getPeerCertificate(true), authorized: Boolean(socket.authorized) };
             } catch {
                 // The alert is what counts.
             }
         }
-        accepted = { isAccepted: true, ping, info, message: "" };
+        accepted = { isAccepted: true, ping, peer, message: "" };
         // An alert is only read while the socket flows.
         socket.resume();
         timers.push(setTimeout(timedOut, LATE_ALERT_MS));
@@ -296,7 +293,7 @@ function awaitAlert(options: tls.ConnectionOptions, timeoutMs: number, readsCert
         settle({
             isAccepted: false,
             ping: accepted?.ping ?? Date.now() - start,
-            info: accepted?.info ?? null,
+            peer: accepted?.peer ?? null,
             message: error.message || String(error),
         })
     );
@@ -358,10 +355,16 @@ export const makePortCheck = (certificates: CertificateObserver): MonitorCheck<P
         const { ping } = answer;
         const failed = (error: CheckError) =>
             new CheckFailed({ message: error.message, cause: error, findings: { ping } });
-        if (answer.info) {
-            yield* observe(settings, answer.info).pipe(
-                Effect.mapError(({ message, cause }) => new CheckFailed({ message, cause, findings: { ping } }))
-            );
+        if (answer.peer) {
+            const info: CertificateCheckResult | null = yield* parsePeerCertificate(
+                answer.peer.certificate,
+                answer.peer.authorized
+            ).pipe(Effect.catch(() => Effect.succeed(null)));
+            if (info) {
+                yield* observe(settings, info).pipe(
+                    Effect.mapError(({ message, cause }) => new CheckFailed({ message, cause, findings: { ping } }))
+                );
+            }
         }
 
         const number = answer.isAccepted ? null : parseTlsAlertNumber(answer.message);
@@ -408,7 +411,13 @@ export const makePortCheck = (certificates: CertificateObserver): MonitorCheck<P
                     cut: (connection) => destroy(connection),
                 },
                 timeoutMs,
-                (connection) => Effect.tap(connection.outcome, () => goodbye(connection))
+                (connection) =>
+                    Effect.flatMap(connection.outcome, (socket) =>
+                        checkCertificate(socket).pipe(
+                            Effect.mapError((error) => checkFailed(error)),
+                            Effect.tap(() => goodbye(connection))
+                        )
+                    )
             );
             yield* observe(settings, info ?? {});
             if (!info?.valid) {
