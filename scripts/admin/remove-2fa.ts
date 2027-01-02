@@ -2,6 +2,7 @@ import { SQLiteStore } from "@/server/sqlite-store";
 import readline from "readline";
 import { AccountRepository } from "@/server/repositories/accounts";
 import { parseArgs } from "@/server/args";
+import { errorMessage } from "@/server/services/error-message";
 import { makeDatabaseRuntime } from "./database";
 
 const args = parseArgs(process.argv);
@@ -37,7 +38,7 @@ const main = async () => {
             }
         }
     } catch (e) {
-        console.error("Error: " + e.message);
+        console.error("Error: " + errorMessage(e));
         process.exitCode = 1;
     }
 
@@ -50,12 +51,8 @@ const main = async () => {
     }
 };
 
-/**
- * Ask question of user
- * @param {string} question Question to ask
- * @returns {Promise<string>} Users response
- */
-function question(question) {
+/** Asks the user a question and returns the answer. */
+function question(question: string) {
     return new Promise<string>((resolve) => {
         rl.question(question, (answer) => {
             resolve(answer);

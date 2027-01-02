@@ -177,6 +177,9 @@ const fixtures: Array<[string, string, Array<string>]> = [
     ],
     // A listed file, next to legacy code.
     ["src/server/flat.ts", "export async function load() {}\n", [ASYNC]],
+    // An example that users copy.
+    ["src/server/assets/push-examples/script/index.ts", "export async function push() {}\n", []],
+    ["src/server/assets/other.ts", "export async function load() {}\n", [ASYNC]],
     ["src/server/done/throw.ts", 'export function fail() {\n    throw new Error("no");\n}\n', [THROW]],
     ["src/server/done/env.ts", "export const a = () => process.env.A;\n", [ENV]],
     ["src/server/done/bun-env.ts", 'export const a = () => Bun["env"].A;\n', [ENV]],
@@ -261,7 +264,7 @@ beforeAll(async () => {
     for (const [file, source] of fixtures) {
         write(file, source);
     }
-    output = await lint("src/server/done\nsrc/server/flat.ts\nsrc/pages\n");
+    output = await lint("src/server/assets\nsrc/server/done\nsrc/server/flat.ts\nsrc/pages\n");
 }, 60_000);
 
 afterAll(() => {

@@ -134,12 +134,8 @@ void server.listen({
     udp: 5300,
 });
 
-/**
- * Get human readable request type from request code
- * @param {number} code Request code to translate
- * @returns {string|void} Human readable request type
- */
-function type(code) {
+/** The name of a request type, such as `NS`, if the package knows its code. */
+function type(code: number) {
     for (let name in Packet.TYPE) {
         if (Packet.TYPE[name] === code) {
             return name;

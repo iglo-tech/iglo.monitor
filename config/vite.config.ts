@@ -1,10 +1,10 @@
-// @ts-nocheck
 import path from "path";
 import postCssScss from "postcss-scss";
 import postcssRTLCSS from "postcss-rtlcss";
 
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
+import type { Connect, Plugin } from "vite";
 import { visualizer } from "rollup-plugin-visualizer";
 import viteCompression from "vite-plugin-compression";
 
@@ -12,11 +12,11 @@ const viteCompressionFilter = /\.(js|mjs|json|css|html|svg)$/i;
 const serviceWorkerEntry = path.resolve(import.meta.dirname, "../src/serviceWorker.ts");
 const analyze = process.env.ANALYZE === "1" || process.env.ANALYZE === "true";
 
-function serviceWorkerDevRoute() {
+function serviceWorkerDevRoute(): Plugin {
     return {
         name: "iglo-monitor-service-worker",
         configureServer(server) {
-            server.middlewares.use(async (request, response, next) => {
+            const serve = async (...[request, response, next]: Parameters<Connect.NextHandleFunction>) => {
                 const pathname = new URL(request.url || "/", "http://localhost").pathname;
                 if (pathname !== "/serviceWorker.js") {
                     next();
@@ -34,7 +34,8 @@ function serviceWorkerDevRoute() {
                 } catch (error) {
                     next(error);
                 }
-            });
+            };
+            server.middlewares.use((...args) => void serve(...args));
         },
     };
 }
@@ -80,7 +81,7 @@ export default defineConfig({
         postcss: {
             parser: postCssScss,
             map: false,
-            plugins: [postcssRTLCSS],
+            plugins: [postcssRTLCSS()],
         },
     },
     build: {

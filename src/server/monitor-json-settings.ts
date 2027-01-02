@@ -161,23 +161,24 @@ function findProblem(stored: unknown, { isValid, shape, entries = shape, empty }
 }
 
 /**
- * Checks a monitor before it is saved. An edit that
+ * Why a monitor cannot be saved, or null. An edit that
  * leaves out a setting keeps it, also if it is unreadable. `previous` is the stored monitor, or null for a new one.
  */
-export function checkJsonSettings(monitor: StoredSettings, sent: SentSettings, previous: StoredSettings | null) {
+export function findUnsavableSetting(monitor: StoredSettings, sent: SentSettings, previous: StoredSettings | null) {
     for (const setting of settings.filter(({ name }) => previous === null || sent[name] !== undefined)) {
         const { name, column, label } = setting;
         const before = previous ? read(previous[column], setting) : undefined;
         if (previous && before === undefined && (sent[name] ?? null) === null) {
-            throw new Error(`The stored ${label} cannot be read. Edit the monitor and set them again.`);
+            return `The stored ${label} cannot be read. Edit the monitor and set them again.`;
         }
         // A readable value stays allowed as it is, also if new ones must not look like that.
         const isKept = before !== undefined && isDeepStrictEqual(read(monitor[column], setting), before);
         const problem = monitor[column] === undefined || isKept ? null : findProblem(monitor[column], setting);
         if (problem !== null) {
-            throw new Error(problem);
+            return problem;
         }
     }
+    return null;
 }
 
 const usedByType = new Map<string, ReadonlyArray<JsonSettingName>>([

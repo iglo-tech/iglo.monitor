@@ -17,7 +17,7 @@ const NotBlank = Schema.String.check(Schema.makeFilter((text) => text.trim() !==
 const Name = Schema.Union([NotBlank, Schema.Finite]);
 /** Any other value, such as the text "false", would be stored as on. */
 const OnOff = Schema.NullOr(Schema.Literals([true, false, 1, 0]));
-/** A list or an object that is stored as JSON text. `checkJsonSettings` compares it with the stored one. */
+/** A list or an object that is stored as JSON text. `findUnsavableSetting` compares it with the stored one. */
 const Json = Schema.Unknown;
 
 const fields = {

@@ -1,5 +1,3 @@
-// @ts-nocheck
-
 import { noCertificates } from "@/../test/certificates";
 import { describe, test, expect } from "bun:test";
 import { portType } from "@/../test/socket-checks";
@@ -7,19 +5,19 @@ import { UP, PENDING } from "@/constants";
 import net from "net";
 import { parseTlsAlertNumber, getTlsAlertName } from "@/server/monitor-types/tcp";
 
-const isPublicNetworkTestsEnabled = (value) => value === "1";
+const isPublicNetworkTestsEnabled = (value: string | undefined) => value === "1";
 const publicNetworkTest = isPublicNetworkTestsEnabled(process.env.IGLO_MONITOR_PUBLIC_NETWORK_TESTS) ? test : test.skip;
 
 describe("TCP Monitor", () => {
     /**
      * Retries a test function with exponential backoff for external service reliability
-     * @param {Function} testFn - Async function to retry
-     * @param {object} heartbeat - Heartbeat object to reset between attempts
-     * @param {number} maxAttempts - Maximum number of retry attempts (default: 5)
-     * @returns {Promise<void>}
      */
-    async function retryExternalService(testFn, heartbeat, maxAttempts = 5) {
-        let lastError;
+    async function retryExternalService(
+        testFn: () => Promise<void>,
+        heartbeat: { msg: string; status: number },
+        maxAttempts = 5
+    ) {
+        let lastError: unknown;
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
                 await testFn();
@@ -40,10 +38,9 @@ describe("TCP Monitor", () => {
     }
     /**
      * Creates a TCP server on an ephemeral loopback port
-     * @returns {Promise<net.Server>} A promise that resolves with the created server
      */
     async function createTCPServer() {
-        return new Promise((resolve, reject) => {
+        return new Promise<net.Server>((resolve, reject) => {
             const server = net.createServer();
 
             server.listen({ host: "127.0.0.1", port: 0 }, () => {
@@ -56,13 +53,21 @@ describe("TCP Monitor", () => {
         });
     }
 
+    function portOf(server: net.Server) {
+        const address = server.address();
+        if (address === null || typeof address === "string") {
+            throw new TypeError("The server has no port");
+        }
+        return address.port;
+    }
+
     test("public network gate enables only the exact value 1", () => {
         expect([undefined, "0", "false", "1"].map(isPublicNetworkTestsEnabled)).toEqual([false, false, false, true]);
     });
 
     test("check() sets status to UP when TCP server is reachable", async () => {
         const server = await createTCPServer();
-        const port = server.address().port;
+        const port = portOf(server);
 
         try {
             const tcpMonitor = portType();

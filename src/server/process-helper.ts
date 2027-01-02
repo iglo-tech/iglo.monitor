@@ -1,20 +1,21 @@
-// @ts-nocheck
-"use strict";
-
 import fs from "fs";
 
-function toText(output) {
+interface Options {
+    cwd?: string;
+    /** Added to the environment of this process. */
+    env?: Record<string, string | undefined>;
+}
+
+interface AsyncOptions extends Options {
+    /** In milliseconds. The command is killed then. */
+    timeout?: number;
+}
+
+function toText(output: Buffer | undefined) {
     return output ? output.toString("utf8") : "";
 }
 
-async function readBunStream(stream) {
-    if (!stream) {
-        return "";
-    }
-    return await new Response(stream).text();
-}
-
-async function runCommand(command, args = [], options = {}) {
+async function runCommand(command: string, args: Array<string> = [], options: AsyncOptions = {}) {
     const subprocess = Bun.spawn([command, ...args], {
         cwd: options.cwd,
         env: options.env ? { ...process.env, ...options.env } : process.env,
@@ -22,15 +23,15 @@ async function runCommand(command, args = [], options = {}) {
         stderr: "pipe",
     });
 
-    let timeout;
+    let timeout: Timer | undefined;
     if (options.timeout) {
         timeout = setTimeout(() => subprocess.kill("SIGKILL"), options.timeout);
     }
 
     try {
         const [stdout, stderr, code] = await Promise.all([
-            readBunStream(subprocess.stdout),
-            readBunStream(subprocess.stderr),
+            new Response(subprocess.stdout).text(),
+            new Response(subprocess.stderr).text(),
             subprocess.exited,
         ]);
         return { code, signal: null, stdout, stderr };
@@ -39,17 +40,16 @@ async function runCommand(command, args = [], options = {}) {
     }
 }
 
-async function runCommandChecked(command, args = [], options = {}) {
+async function runCommandChecked(command: string, args: Array<string> = [], options: AsyncOptions = {}) {
     const result = await runCommand(command, args, options);
     if (result.code !== 0) {
-        const error = new Error(result.stderr || result.stdout || `${command} exited with code ${result.code}`);
-        error.result = result;
-        throw error;
+        const message = result.stderr || result.stdout || `${command} exited with code ${result.code}`;
+        throw Object.assign(new Error(message), { result });
     }
     return result;
 }
 
-function runCommandSync(command: string, args: Array<string> = [], options = {}) {
+function runCommandSync(command: string, args: Array<string> = [], options: Options = {}) {
     const result = Bun.spawnSync([command, ...args], {
         cwd: options.cwd,
         env: options.env ? { ...process.env, ...options.env } : process.env,
@@ -64,16 +64,7 @@ function runCommandSync(command: string, args: Array<string> = [], options = {})
     };
 }
 
-function startProcess(command, args = [], options = {}) {
-    return Bun.spawn([command, ...args], {
-        cwd: options.cwd,
-        env: options.env ? { ...process.env, ...options.env } : process.env,
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-}
-
-async function commandExists(command, timeout = 5000) {
+async function commandExists(command: string, timeout = 5000) {
     if (!command) {
         return false;
     }
@@ -82,7 +73,7 @@ async function commandExists(command, timeout = 5000) {
         try {
             await fs.promises.access(command, fs.constants.X_OK);
             return true;
-        } catch (e) {
+        } catch {
             return false;
         }
     }
@@ -94,4 +85,4 @@ async function commandExists(command, timeout = 5000) {
     return result.code === 0;
 }
 
-export { commandExists, runCommand, runCommandChecked, runCommandSync, startProcess };
+export { commandExists, runCommand, runCommandChecked, runCommandSync };

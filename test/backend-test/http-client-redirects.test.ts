@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { createServer } from "node:https";
 import type { TLSSocket } from "node:tls";
 import httpClient, { request, USER_AGENT } from "@/server/http-client";
+import { log } from "@/server/logger";
 import { checkHttpMonitor } from "@/server/monitor-http";
 import { DockerHost } from "@/server/docker";
 import { dockerURL } from "@/util/docker-url";
@@ -385,6 +386,43 @@ test("OAuth refresh retries the original monitor URL without forwarding either t
     );
     expect(initial).toEqual(["Bearer fixture-old", "Bearer fixture-new"]);
     expect(redirected).toEqual([null]);
+});
+
+test.each([
+    ["a lifetime", { expires_in: 1e13 }],
+    ["an end before every date", { expires_at: -1e20 }],
+])("an OAuth token with %s that no date can hold is used, also the next time", async (_name, expiry) => {
+    let requested = 0;
+    const token = serve(() => {
+        requested++;
+        return Response.json({ access_token: "fixture", token_type: "Bearer", ...expiry });
+    });
+    const seen: Array<string | null> = [];
+    const page = serve((req) => {
+        seen.push(req.headers.get("authorization"));
+        return new Response("ok");
+    });
+    const monitor = monitorFixture(page, {
+        auth_method: "oauth2-cc",
+        oauth_token_url: token.href,
+        oauth_client_id: "fixture-id",
+        oauth_client_secret: "fixture-secret",
+    });
+
+    using written = spyOn(log, "debug");
+    for (let look = 0; look < 2; look++) {
+        await checkHttpMonitor(
+            monitor,
+            {},
+            { getRow: () => Promise.resolve(null) },
+            { config: defaultAppConfig, certificates: noCertificates }
+        );
+    }
+    expect(seen).toEqual(["Bearer fixture", "Bearer fixture"]);
+    expect(requested).toBe(1);
+    expect(written.mock.calls.map(([, message]) => String(message))).toContainEqual(
+        expect.stringContaining("Obtained oauth access-token")
+    );
 });
 
 test("webhook rejects a cross-origin 307 before sending its payload to the destination", async () => {
