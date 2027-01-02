@@ -591,9 +591,9 @@ esac
             paths
         );
         expect(exitCode).toBe(1);
-        // The gate writes its exit code when it has ended.
+        // The gate writes its exit code when it has ended. Both can fall into the same tick of the file system clock.
         const time = (file: string) => fs.statSync(path.join(repo, file), { bigint: true }).mtimeNs;
-        expect(time("exit-code")).toBeGreaterThan(time("build-ended"));
+        expect(time("exit-code")).toBeGreaterThanOrEqual(time("build-ended"));
     },
     30_000
 );
