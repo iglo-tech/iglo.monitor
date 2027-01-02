@@ -128,6 +128,7 @@ async function check(monitor: number, isDone: () => boolean) {
             ].join("\n")
         );
     }
+    expect(reply).toMatchObject({ status: "fulfilled", value: { ok: true } });
     return sentRequests();
 }
 
