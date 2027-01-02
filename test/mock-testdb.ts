@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { sync as rimrafSync } from "rimraf";
 import * as Effect from "effect/Effect";
 import { DatabaseTemplate } from "@/server/services/database-template";
 import { SQLiteStore } from "@/server/sqlite-store";
@@ -26,7 +25,9 @@ class TestDB {
 
     async destroy() {
         await this.store.close();
-        this.dataDir && rimrafSync(this.dataDir);
+        if (this.dataDir) {
+            fs.rmSync(this.dataDir, { recursive: true, force: true });
+        }
     }
 }
 

@@ -172,3 +172,7 @@ test/backend-test/monitors/websocket.test.ts
 test/backend-test/maintenance.test.ts
 test/backend-test/monitor-lifecycle.test.ts
 test/backend-test/db-lifecycle-injection.test.ts
+test/backend-test/monitor-provider-timeout.test.ts
+test/backend-test/check-translations.test.ts
+test/mock-testdb.ts
+test/manual-test-grpc/simple-grpc-server.ts

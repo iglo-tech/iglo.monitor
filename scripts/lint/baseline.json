@@ -64,14 +64,13 @@
             "src/server/monitor-types/real-browser-monitor-type.ts",
             "test/backend-test/docker/snmp.test.ts",
             "test/backend-test/http-client.test.ts",
-            "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/monitors/tcp.test.ts",
             "test/e2e/specs/sqlite-snapshot.spec.ts"
         ]
     },
     "no-unused-expressions": {
         "reason": "temporary: each fix changes runtime behaviour or control flow, so it needs the rewrite and tests of the file",
-        "files": ["src/components/CopyableInput.vue", "test/mock-testdb.ts"]
+        "files": ["src/components/CopyableInput.vue"]
     },
     "no-unused-vars": {
         "reason": "temporary: unused parameters and catch bindings in files the rewrites replace",
@@ -255,8 +254,7 @@
             "src/server/monitor-types/websocket-upgrade.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
-            "src/server/tls-cert.ts",
-            "test/manual-test-grpc/simple-grpc-server.ts"
+            "src/server/tls-cert.ts"
         ]
     },
     "typescript/no-unsafe-call": {
@@ -274,13 +272,10 @@
             "test/backend-test/composition-root.test.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
-            "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/monitor-runtime-loading.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/runtime-registry-callsite.test.ts",
-            "test/e2e/specs/sqlite-snapshot.spec.ts",
-            "test/manual-test-grpc/simple-grpc-server.ts",
-            "test/mock-testdb.ts"
+            "test/e2e/specs/sqlite-snapshot.spec.ts"
         ]
     },
     "typescript/no-unsafe-member-access": {
@@ -294,8 +289,7 @@
             "src/server/monitor-types/tcp.ts",
             "src/server/server.ts",
             "src/server/socket-handlers/general-socket-handler.ts",
-            "src/server/tls-cert.ts",
-            "test/manual-test-grpc/simple-grpc-server.ts"
+            "src/server/tls-cert.ts"
         ]
     },
     "typescript/no-unsafe-return": {
@@ -309,7 +303,6 @@
             "test/backend-test/compiled-loader-smoke.ts",
             "test/backend-test/http-client.test.ts",
             "test/backend-test/monitor-lifecycle.test.ts",
-            "test/backend-test/monitor-provider-timeout.test.ts",
             "test/backend-test/monitor-runtime-loading.test.ts",
             "test/backend-test/real-browser-monitor-lifecycle.test.ts",
             "test/backend-test/runtime-registry-callsite.test.ts",
@@ -335,11 +328,7 @@
     },
     "typescript/use-unknown-in-catch-callback-variable": {
         "reason": "temporary: needs real types or narrowing that the rewrite of each file adds",
-        "files": [
-            "src/server/monitor-types/real-browser-monitor-type.ts",
-            "src/server/radius.ts",
-            "test/backend-test/monitor-provider-timeout.test.ts"
-        ]
+        "files": ["src/server/monitor-types/real-browser-monitor-type.ts", "src/server/radius.ts"]
     },
     "unicorn/catch-error-name": {
         "reason": "temporary: mechanical style with no bug risk; a repo-wide rewrite does not belong in the change that adopts the preset",

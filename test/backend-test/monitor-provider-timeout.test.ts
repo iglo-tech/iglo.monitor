@@ -1,8 +1,6 @@
-// @ts-nocheck
-import { snmpType } from "@/../test/socket-checks";
-
 import { afterEach, beforeAll, describe, expect, jest, test } from "bun:test";
 import { asClass } from "@/../test/prepared-checks";
+import { snmpType } from "@/../test/socket-checks";
 import { checkedMonitorOf, newMonitor } from "@/../test/monitors";
 import grpc from "@grpc/grpc-js";
 import protoLoader from "@grpc/proto-loader";
@@ -13,6 +11,8 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import snmp from "net-snmp";
+import type { Options, Respond, Session } from "net-snmp";
+import type { CheckFindings } from "@/server/monitor-record";
 import { grpcKeywordCheck } from "@/server/monitor-types/grpc";
 import { mongodbCheck } from "@/server/monitor-types/mongodb";
 import { mqttCheck } from "@/server/monitor-types/mqtt";
@@ -34,20 +34,23 @@ message EchoRequest { string message = 1; }
 message EchoResponse { string message = 1; }
 `;
 
-function deferred() {
-    let resolve;
-    const promise = new Promise((done) => {
-        resolve = done;
-    });
-    return { promise, resolve };
+type Deferred<Value> = ReturnType<typeof Promise.withResolvers<Value>>;
+
+/** A server that says when a request has arrived, and never answers it. */
+interface Fixture {
+    readonly requestArrived: Deferred<void>;
 }
 
-async function settleWithin(promise, timeoutMs) {
-    let timer;
+interface TcpFixture extends Fixture {
+    readonly sockets: ReadonlySet<net.Socket>;
+}
+
+async function settleWithin(promise: Promise<unknown>, timeoutMs: number) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         return await Promise.race([
             promise.then(() => true),
-            new Promise((resolve) => {
+            new Promise<boolean>((resolve) => {
                 timer = setTimeout(() => resolve(false), timeoutMs);
             }),
         ]);
@@ -56,21 +59,27 @@ async function settleWithin(promise, timeoutMs) {
     }
 }
 
+const isService = (
+    definition: protoLoader.AnyDefinition
+): definition is protoLoader.AnyDefinition & grpc.ServiceDefinition => "Echo" in definition;
+
 async function createHangingGrpcServer() {
     const protoPath = path.join(os.tmpdir(), `iglo-monitor-timeout-${process.pid}-${Date.now()}.proto`);
     fs.writeFileSync(protoPath, testProto);
-    const packageDefinition = protoLoader.loadSync(protoPath);
-    const descriptor = grpc.loadPackageDefinition(packageDefinition);
-    const requestArrived = deferred();
-    const requestCanceled = deferred();
+    const service = protoLoader.loadSync(protoPath)["test.TestService"];
+    if (!service || !isService(service)) {
+        throw new Error("The protobuf file has no TestService");
+    }
+    const requestArrived = Promise.withResolvers<void>();
+    const requestCanceled = Promise.withResolvers<void>();
     const server = new grpc.Server();
-    server.addService(descriptor.test.TestService.service, {
-        Echo(call) {
+    server.addService(service, {
+        Echo(call: grpc.ServerUnaryCall<unknown, unknown>) {
             requestArrived.resolve();
-            call.on("cancelled", requestCanceled.resolve);
+            call.on("cancelled", () => requestCanceled.resolve());
         },
     });
-    const port = await new Promise((resolve, reject) => {
+    const port = await new Promise<number>((resolve, reject) => {
         server.bindAsync("127.0.0.1:0", grpc.ServerCredentials.createInsecure(), (error, assignedPort) =>
             error ? reject(error) : resolve(assignedPort)
         );
@@ -81,9 +90,9 @@ async function createHangingGrpcServer() {
 }
 
 async function createHangingTcpServer() {
-    const requestArrived = deferred();
-    const socketClosed = deferred();
-    const sockets = new Set();
+    const requestArrived = Promise.withResolvers<void>();
+    const socketClosed = Promise.withResolvers<void>();
+    const sockets = new Set<net.Socket>();
     const server = net.createServer((socket) => {
         sockets.add(socket);
         // A socket that nobody reads does not notice that the client has closed it.
@@ -94,9 +103,15 @@ async function createHangingTcpServer() {
             socketClosed.resolve();
         });
     });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => {
+        server.listen(0, "127.0.0.1", resolve);
+    });
+    const address = server.address();
+    if (address === null || typeof address === "string") {
+        throw new TypeError("The server has no port");
+    }
     return {
-        port: server.address().port,
+        port: address.port,
         requestArrived,
         socketClosed,
         sockets,
@@ -104,27 +119,34 @@ async function createHangingTcpServer() {
             for (const socket of sockets) {
                 socket.destroy();
             }
-            await new Promise((resolve) => server.close(resolve));
+            await new Promise((resolve) => {
+                server.close(resolve);
+            });
         },
     };
 }
 
 async function createHangingUdpServer() {
-    const requestArrived = deferred();
+    const requestArrived = Promise.withResolvers<void>();
     const server = dgram.createSocket("udp4");
     let requests = 0;
     server.on("message", () => {
         requests++;
         requestArrived.resolve();
     });
-    await new Promise((resolve) => server.bind(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => {
+        server.bind(0, "127.0.0.1", resolve);
+    });
     return {
         port: server.address().port,
         requestArrived,
         get requests() {
             return requests;
         },
-        close: () => new Promise((resolve) => server.close(resolve)),
+        close: () =>
+            new Promise<void>((resolve) => {
+                server.close(resolve);
+            }),
     };
 }
 
@@ -143,18 +165,49 @@ function snmpMonitor(overrides = {}) {
     };
 }
 
-async function captureRealSnmpSession(run) {
+/** What the library keeps to itself. */
+interface LiveSession extends Session {
+    reqCount: number;
+    retries: number;
+    registerRequest(request: unknown): void;
+    once(event: "close", listener: () => void): this;
+}
+
+const isLive = (session: Session): session is LiveSession =>
+    "reqCount" in session &&
+    typeof session.reqCount === "number" &&
+    "retries" in session &&
+    typeof session.retries === "number" &&
+    "registerRequest" in session &&
+    typeof session.registerRequest === "function" &&
+    "once" in session &&
+    typeof session.once === "function";
+
+interface Capture {
+    readonly session: LiveSession;
+    readonly options: Options;
+    readonly socketClosed: Deferred<void>;
+    readonly requestRegistered: Deferred<void>;
+    closeCalls: number;
+    readonly canceledPendingRequestCounts: Array<number>;
+    readonly cancelErrors: Array<unknown>;
+}
+
+async function captureRealSnmpSession(run: (created: Deferred<Capture>) => Promise<void>) {
     const originalCreateSession = snmp.createSession;
-    const created = deferred();
-    let capture;
+    const created = Promise.withResolvers<Capture>();
+    const captures: Array<Capture> = [];
     snmp.createSession = (...args) => {
         const session = originalCreateSession(...args);
-        const socketClosed = deferred();
-        const requestRegistered = deferred();
+        if (!isLive(session)) {
+            throw new TypeError("The library has changed what the test looks at");
+        }
+        const socketClosed = Promise.withResolvers<void>();
+        const requestRegistered = Promise.withResolvers<void>();
         const originalCancelRequests = session.cancelRequests.bind(session);
         const originalClose = session.close.bind(session);
         const originalRegisterRequest = session.registerRequest.bind(session);
-        capture = {
+        const capture: Capture = {
             session,
             options: args[2],
             socketClosed,
@@ -163,6 +216,7 @@ async function captureRealSnmpSession(run) {
             canceledPendingRequestCounts: [],
             cancelErrors: [],
         };
+        captures.push(capture);
         // net-snmp arms a request's retry timer once the datagram has been sent.
         session.registerRequest = (request) => {
             const result = originalRegisterRequest(request);
@@ -178,14 +232,15 @@ async function captureRealSnmpSession(run) {
             capture.closeCalls++;
             return originalClose();
         };
-        session.once("close", socketClosed.resolve);
+        session.once("close", () => socketClosed.resolve());
         created.resolve(capture);
         return session;
     };
 
     try {
-        return await run(created);
+        await run(created);
     } finally {
+        const capture = captures.at(-1);
         if (capture?.session.reqCount) {
             capture.session.cancelRequests(new Error("test cleanup"));
         }
@@ -202,7 +257,7 @@ async function captureRealSnmpSession(run) {
 }
 
 /** Waits for the request of a check. A check that ends first, for example at its deadline, will not send one. */
-async function requestOf(result, fixture) {
+async function requestOf(result: Promise<unknown>, fixture: Fixture) {
     await Promise.race([
         fixture.requestArrived.promise,
         result.then((cause) => {
@@ -211,11 +266,15 @@ async function requestOf(result, fixture) {
     ]);
 }
 
-async function expectProviderStop(monitor, check, fixture) {
+async function expectProviderStop(
+    monitor: { readonly timeout: number },
+    check: () => Promise<void>,
+    fixture: TcpFixture
+) {
     // The timeout also covers connecting, so its clock stands still until the request has arrived.
     jest.useFakeTimers();
     try {
-        const result = check().catch((error) => error);
+        const result = check().catch((error: unknown) => error);
         await requestOf(result, fixture);
         const stopping = result;
         jest.advanceTimersByTime(monitor.timeout * 1000);
@@ -229,6 +288,10 @@ async function expectProviderStop(monitor, check, fixture) {
     }
 }
 
+const beforeRequest: Respond = () => {
+    throw new Error("Nothing was asked yet");
+};
+
 describe("monitor provider timeout cleanup", () => {
     // A test that runs into its limit does not reach its own cleanup before the next one starts.
     afterEach(() => jest.useRealTimers());
@@ -240,13 +303,12 @@ describe("monitor provider timeout cleanup", () => {
                 // The deadline and net-snmp's retry timers run on the fake clock, so host
                 // load cannot move them; the UDP socket and its datagrams stay real.
                 jest.useFakeTimers();
-                let result;
-                let capture;
-                let error;
+                let capture: Capture;
+                let failure: unknown;
                 try {
-                    result = snmpType()
+                    const result = snmpType()
                         .check(snmpMonitor({ port: fixture.port }), {})
-                        .catch((error) => error);
+                        .catch((error: unknown) => error);
                     capture = await created.promise;
                     await requestOf(result, fixture);
                     await capture.requestRegistered.promise;
@@ -267,9 +329,9 @@ describe("monitor provider timeout cleanup", () => {
                     jest.advanceTimersByTime(1);
                     expect(capture.cancelErrors).toHaveLength(1);
                     expect(capture.session.reqCount).toBe(0);
-                    error = await result;
-                    expect(error).toBeInstanceOf(Error);
-                    expect(error.message).toBe("SNMP request timed out after 0.1 seconds");
+                    failure = await result;
+                    expect(failure).toBeInstanceOf(Error);
+                    expect(failure).toHaveProperty("message", "SNMP request timed out after 0.1 seconds");
                 } finally {
                     jest.useRealTimers();
                 }
@@ -277,7 +339,7 @@ describe("monitor provider timeout cleanup", () => {
                 await capture.socketClosed.promise;
                 expect(capture.closeCalls).toBe(1);
                 // The deadline cancels the live request first; net-snmp's close handler cancels again.
-                expect(capture.cancelErrors[0]).toBe(error);
+                expect(capture.cancelErrors[0]).toBe(failure);
                 expect(capture.canceledPendingRequestCounts[0]).toBe(1);
                 expect(capture.session.reqCount).toBe(0);
                 expect(fixture.requests).toBeGreaterThan(0);
@@ -294,7 +356,7 @@ describe("monitor provider timeout cleanup", () => {
                 // The deadline runs on the fake clock, so it cannot pass before the request arrives.
                 jest.useFakeTimers();
                 let settlements = 0;
-                let capture;
+                let capture: Capture;
                 try {
                     const monitor = newMonitor(snmpMonitor({ port: fixture.port, maxretries: 1000 }));
                     const check = snmpType().check(monitor, {});
@@ -302,7 +364,7 @@ describe("monitor provider timeout cleanup", () => {
                         () => {
                             settlements++;
                         },
-                        (error) => {
+                        (error: unknown) => {
                             settlements++;
                             return error;
                         }
@@ -317,7 +379,9 @@ describe("monitor provider timeout cleanup", () => {
                         hasStopped = true;
                     });
                     jest.advanceTimersByTime(99);
-                    await new Promise((resolve) => process.nextTick(resolve));
+                    await new Promise<void>((resolve) => {
+                        process.nextTick(resolve);
+                    });
                     expect(hasStopped).toBe(false);
 
                     // Check the cancellation before awaiting, so a late deadline fails here instead of hanging.
@@ -345,27 +409,26 @@ describe("monitor provider timeout cleanup", () => {
         const originalCreateSession = snmp.createSession;
         try {
             for (const outcome of ["success", "error", "empty"]) {
-                const session = new EventEmitter();
                 let callbacks = 0;
                 let closeCalls = 0;
-                session.close = () => {
+                const close = () => {
                     closeCalls++;
                 };
-                session.cancelRequests = () => {};
-                session.get = (_oids, callback) => {
+                const get = (_oids: ReadonlyArray<string>, callback: Respond) => {
                     callbacks++;
                     if (outcome === "success") {
                         callback(null, [{ type: snmp.ObjectType.OctetString, value: "ok" }]);
-                        callback(new Error("late callback"));
+                        callback(new Error("late callback"), undefined);
                     } else if (outcome === "error") {
-                        callback(new Error("expected callback error"));
+                        callback(new Error("expected callback error"), undefined);
                         callback(null, [{ type: snmp.ObjectType.OctetString, value: "late" }]);
                     } else {
                         callback(null, []);
                     }
                 };
+                const session = Object.assign(new EventEmitter(), { close, get, cancelRequests: () => {} });
                 snmp.createSession = () => session;
-                const heartbeat = {};
+                const heartbeat: Partial<CheckFindings> = {};
                 const check = snmpType().check(snmpMonitor(), heartbeat);
                 if (outcome === "success") {
                     await check;
@@ -390,21 +453,22 @@ describe("monitor provider timeout cleanup", () => {
 
     test("SNMP deadline deterministically cancels once and ignores a late callback", async () => {
         const originalCreateSession = snmp.createSession;
-        const session = new EventEmitter();
-        let callback;
+        let callback: Respond = beforeRequest;
         let cancelCalls = 0;
         let closeCalls = 0;
         let settlements = 0;
-        session.get = (_oids, response) => {
-            callback = response;
-        };
-        session.cancelRequests = (error) => {
-            cancelCalls++;
-            callback(error);
-        };
-        session.close = () => {
-            closeCalls++;
-        };
+        const session = Object.assign(new EventEmitter(), {
+            get: (_oids: ReadonlyArray<string>, respond: Respond) => {
+                callback = respond;
+            },
+            cancelRequests: (error: Error) => {
+                cancelCalls++;
+                callback(error, undefined);
+            },
+            close: () => {
+                closeCalls++;
+            },
+        });
         snmp.createSession = () => session;
         jest.useFakeTimers();
         try {
@@ -414,7 +478,7 @@ describe("monitor provider timeout cleanup", () => {
                     () => {
                         settlements++;
                     },
-                    (error) => {
+                    (error: unknown) => {
                         settlements++;
                         return error;
                     }
@@ -455,7 +519,7 @@ describe("monitor provider timeout cleanup", () => {
         try {
             const result = asClass(grpcKeywordCheck)
                 .check(monitor, {})
-                .catch((error) => error);
+                .catch((error: unknown) => error);
             await requestOf(result, fixture);
 
             const stopping = result;
@@ -495,9 +559,9 @@ describe("monitor provider timeout cleanup", () => {
         });
         const result = asClass(postgresCheck)
             .check(monitor, {})
-            .catch((error) => error);
-        let stopping;
-        let stoppedByDeadline;
+            .catch((error: unknown) => error);
+        let stopping: Promise<unknown> | undefined;
+        let stoppedByDeadline: boolean;
         try {
             await requestOf(result, fixture);
             stopping = result;
