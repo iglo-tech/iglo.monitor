@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
     });
 });
 
-type Step = "open" | "confirm" | "cancel" | "beside" | "escape" | "leave";
+type Step = "open" | "confirm" | "cancel" | "beside" | "escape" | "press escape" | "leave";
 
 /** Clicks without the wait of Playwright for a dialog that has stopped moving. */
 const clickAtOnce = (page: Page, ...steps: Array<Step>) =>
@@ -37,6 +37,9 @@ const clickAtOnce = (page: Page, ...steps: Array<Step>) =>
         for (const name of names) {
             if (name === "escape") {
                 element.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            } else if (name === "press escape") {
+                // A real key goes to whatever has the focus.
+                document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
             } else {
                 buttons[name].click();
             }
@@ -102,6 +105,40 @@ test("the last request during a fade counts", async ({ page }) => {
 
     await clickAtOnce(page, "open", "escape");
     await expectClosed(page);
+});
+
+test("Escape closes a dialog that is opening and does not have the focus yet", async ({ page }) => {
+    await clickAtOnce(page, "open", "press escape");
+    await expectClosed(page);
+
+    await clickAtOnce(page, "open");
+    await expect(dialog(page)).toBeFocused();
+    await clickAtOnce(page, "press escape");
+    await expectClosed(page);
+});
+
+test("Escape closes the question that is opening, not the dialog below it", async ({ page }) => {
+    await page.goto("./settings/tags");
+    await page.getByRole("button", { name: "Add New Tag" }).click();
+    const tag = page.locator(".modal", { has: page.locator("#tag-name") });
+    await tag.locator("#tag-name").fill("Production");
+    await tag.getByRole("combobox").first().click();
+    await tag.getByRole("option", { name: "Orange" }).click();
+    await tag.getByRole("button", { name: "Save" }).click();
+    await expect(page.locator(".modal-backdrop")).toHaveCount(0);
+    await page.locator(".tags-list-row").click();
+    await expect(tag.getByRole("button", { name: "Delete" })).toBeVisible();
+    await tag.getByRole("button", { name: "Delete" }).click({ trial: true });
+
+    await tag.getByRole("button", { name: "Delete" }).evaluate((button: HTMLButtonElement) => {
+        button.focus();
+        button.click();
+        button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    await page.waitForTimeout(1500);
+    await expect(page.getByRole("dialog").filter({ hasText: "Are you sure" })).toHaveCount(0);
+    await expect(tag).toBeVisible();
+    await expect(page.locator(".modal-backdrop")).toHaveCount(1);
 });
 
 test("a second click beside a dialog that is opening leaves it open", async ({ page }) => {
