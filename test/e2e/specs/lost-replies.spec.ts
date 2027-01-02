@@ -570,6 +570,42 @@ test.describe("after a login", () => {
         await expect(dialog).toHaveCount(0);
     });
 
+    test("the API key dialog that waits for the reply before it has opened stays open", async ({ page }) => {
+        await page.goto("./settings/api-keys");
+        const add = page.getByRole("button", { name: "Add API Key" });
+        await expect(add).toBeEnabled();
+        await page.addStyleTag({
+            content: ".modal.fade, .modal-backdrop.fade { transition-duration: 3s !important; }",
+        });
+        const release = connection.hold("addAPIKey");
+        // Everything during the fade. The button that is turned off loses the focus to the page.
+        await add.evaluate(async (button: HTMLElement) => {
+            const name = document.querySelector<HTMLInputElement>("#name")!;
+            const steps = [
+                () => button.click(),
+                () => {
+                    name.value = "early key";
+                    name.dispatchEvent(new Event("input"));
+                    name.form!.querySelector<HTMLElement>('input[type="checkbox"]')!.click();
+                },
+                () => name.form!.requestSubmit(),
+                () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+            ];
+            for (const step of steps) {
+                step();
+                await new Promise((resolve) => {
+                    setTimeout(resolve, 50);
+                });
+            }
+        });
+        const dialog = page.locator(".modal.show");
+        await expect(dialog).toBeFocused({ timeout: 15_000 });
+        await page.waitForTimeout(500);
+        await expect(dialog.locator("#name")).toHaveValue("early key");
+        await release();
+        await expect(dialog.filter({ hasText: "Key Added" })).toHaveCount(1, { timeout: 15_000 });
+    });
+
     test("a changed password whose reply was lost works at the next login", async ({ page }) => {
         const message =
             "The connection was lost. The new password may already be saved. If the login fails, try the old one.";
