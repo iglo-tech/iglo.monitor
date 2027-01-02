@@ -330,11 +330,21 @@ main {
         display: flex;
         gap: 6px;
         align-items: center;
-        background-color: rgba(200, 200, 200, 0.2);
+        background-color: #f5f5f5;
         padding: 0.5rem 0.8rem;
 
         &:hover {
-            background-color: rgba(255, 255, 255, 0.2);
+            background-color: $highlight-white;
+            color: $link-color;
+        }
+
+        .dark & {
+            background-color: $dark-border-color;
+
+            &:hover {
+                background-color: $dark-bg;
+                color: $dark-font-color;
+            }
         }
     }
 

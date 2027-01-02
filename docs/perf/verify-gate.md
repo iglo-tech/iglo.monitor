@@ -23,11 +23,11 @@ Other work kept the load average at 8 to 10 before each run, so compare the CPU 
 
 ¹ The run ended before the rate-limit tests, because the host had no `ping`. They add about 24 s.
 
-What changed: the build runs next to lint and typecheck instead of after them, a host with 6 threads gets 4 shards instead of 3, and the browser tests ask for reduced transparency.
+What changed: the build runs next to lint and typecheck instead of after them, a host with 6 threads gets 4 shards instead of 3, and the app has no blur behind its dialogs any more. The numbers above are from a run that turned that blur off in the browser tests only; the app removed it for everyone right after.
 
 ## What to know before changing it
 
-- Chromium draws without a GPU in the tests. The blur behind an open dialog was half of the CPU time of its compositor, about 20% of a test that opens dialogs. The app leaves the blur out under `prefers-reduced-transparency: reduce`, and `config/playwright.config.ts` turns that preference on. `blur(0px)` saves nothing. Check `backdrop-filter` and large animated effects first if browser tests get slower.
+- Chromium draws without a GPU in the tests. The blur behind an open dialog was half of the CPU time of its compositor, about 20% of a test that opens dialogs. That is one more reason for the rule in `AGENTS.md` against blur. `blur(0px)` saves nothing. Check `backdrop-filter` and large animated effects first if browser tests get slower.
 - These made no measurable difference: turning off the traces, which have no snapshots, and `--disable-gpu`.
 - The fixed waits in the browser tests prove that something does not happen. They are about 20 s in all shards together.
 - Measure CPU seconds per job with a cgroup per job (`cpu.stat`); wall time on a shared host mostly shows what else runs there.
