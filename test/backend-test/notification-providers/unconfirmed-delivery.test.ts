@@ -103,6 +103,39 @@ describe("Apprise", () => {
         expect(await failureOf(apprise())).toBe("Error: Apprise reported an error");
     });
 
+    test("an error that is only on the error output is noticed", async () => {
+        fakeApprise('echo "ERROR - Unparseable URL" >&2; exit 0');
+        expect(await failureOf(apprise())).toBe("Error: Apprise reported an error: ERROR - Unparseable URL");
+    });
+
+    test("an error that arrives in two parts of a long line is noticed", async () => {
+        // The first part is over the limit of a line and ends within the word.
+        fakeApprise(
+            String.raw`long=$(head -c 3000 /dev/zero | tr "\0" x); printf "%s ERR" "$long"; sleep 0.5; echo "OR"`
+        );
+        expect(await failureOf(apprise())).toBe("Error: Apprise reported an error");
+    });
+
+    test("the timer of the limit ends with the delivery", async () => {
+        fakeApprise("exit 0");
+        const limit = 123_456;
+        const timers: Array<ReturnType<typeof setTimeout> | undefined> = [];
+        const start = globalThis.setTimeout;
+        using _started = spyOn(globalThis, "setTimeout").mockImplementation(
+            Object.assign((...sent: Parameters<typeof start>) => {
+                const timer = start(...sent);
+                if (sent[1] === limit) {
+                    timers.push(timer);
+                }
+                return timer;
+            }, start)
+        );
+        using clear = spyOn(globalThis, "clearTimeout");
+        expect(await apprise(limit)).toBe("Sent Successfully.");
+        expect(timers).toHaveLength(1);
+        expect(clear.mock.calls.map(([timer]) => timer)).toContain(timers[0]);
+    });
+
     test("a helper that is left after the program ends is ended", async () => {
         fakeApprise(`sleep 60 >/dev/null 2>&1 & echo "$$ $!" > '${pids}'`);
         expect(await apprise()).toBe("Sent Successfully.");

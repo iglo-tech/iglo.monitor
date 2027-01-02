@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import * as Effect from "effect/Effect";
 import { buildProxyFetchOption, validateProxyDefinition } from "@/server/proxy-validation";
+import type { ProxyInput } from "@/server/proxy-validation";
+
+const validate = (proxy: ProxyInput) => Effect.runSync(validateProxyDefinition(proxy));
 
 const validProxy = {
     protocol: "http",
@@ -14,7 +18,7 @@ const validProxy = {
 describe("proxy trust-boundary validation", () => {
     test("accepts every declared protocol and valid DNS, IPv4, and IPv6 hosts", () => {
         for (const protocol of ["http", "https", "socks", "socks5", "socks5h", "socks4"]) {
-            expect(validateProxyDefinition({ ...validProxy, protocol }).protocol).toBe(protocol);
+            expect(validate({ ...validProxy, protocol }).protocol).toBe(protocol);
         }
 
         for (const [host, normalized] of [
@@ -23,7 +27,7 @@ describe("proxy trust-boundary validation", () => {
             ["::1", "::1"],
             ["[2001:db8::1]", "2001:db8::1"],
         ]) {
-            expect(validateProxyDefinition({ ...validProxy, host }).host).toBe(normalized);
+            expect(validate({ ...validProxy, host }).host).toBe(normalized);
         }
     });
 
@@ -42,11 +46,11 @@ describe("proxy trust-boundary validation", () => {
             "-bad.example",
             "[not-ipv6]",
         ]) {
-            expect(() => validateProxyDefinition({ ...validProxy, host })).toThrow(/proxy host/i);
+            expect(() => validate({ ...validProxy, host })).toThrow(/proxy host/i);
         }
 
         for (const port of [null, "8080", 0, -1, 1.5, 65_536]) {
-            expect(() => validateProxyDefinition({ ...validProxy, port })).toThrow(/proxy port/i);
+            expect(() => validate({ ...validProxy, port })).toThrow(/proxy port/i);
         }
     });
 
@@ -57,13 +61,11 @@ describe("proxy trust-boundary validation", () => {
             { username: null, password: "secret" },
             { username: "user", password: null },
         ]) {
-            expect(() => validateProxyDefinition({ ...validProxy, auth: true, ...credentials })).toThrow(
-                /username and password/i
-            );
+            expect(() => validate({ ...validProxy, auth: true, ...credentials })).toThrow(/username and password/i);
         }
 
         expect(
-            validateProxyDefinition({
+            validate({
                 ...validProxy,
                 auth: false,
                 username: "stale-user",
@@ -74,15 +76,11 @@ describe("proxy trust-boundary validation", () => {
     });
 
     test("builds URL-safe endpoints and keeps authentication in Bun's proxy-scoped option", () => {
-        expect(buildProxyFetchOption(validateProxyDefinition({ ...validProxy, host: "::1" }))).toBe(
-            "http://[::1]:8080/"
-        );
+        expect(buildProxyFetchOption(validate({ ...validProxy, host: "::1" }))).toBe("http://[::1]:8080/");
 
         const username = "u%@:/żółw";
         const password = "p%@:/密碼";
-        const option = buildProxyFetchOption(
-            validateProxyDefinition({ ...validProxy, auth: true, username, password })
-        );
+        const option = buildProxyFetchOption(validate({ ...validProxy, auth: true, username, password }));
         if (typeof option === "string") {
             throw new TypeError("Expected the proxy with its headers");
         }

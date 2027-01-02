@@ -49,12 +49,15 @@ const deliveryEnd = Effect.acquireRelease(
     (controller) => Effect.sync(() => controller.abort())
 );
 
-/** A tunnel through the proxy. It has its own time limit. */
-const openTunnel = (proxy: string, target: URL, limit: number, end: AbortSignal) =>
-    Effect.tryPromise({
-        try: () => openProxyTunnel(tunnelProxy(proxy), `${target.hostname}:${target.port || 443}`, limit, end),
-        catch: failed,
-    });
+/** A tunnel through the proxy, until the delivery ends. It has its own time limit. */
+const openTunnel = (proxy: string, target: URL, limit: number) =>
+    Effect.try({ try: () => tunnelProxy(proxy), catch: failed }).pipe(
+        Effect.flatMap((address) =>
+            openProxyTunnel(address, `${target.hostname}:${target.port || 443}`, limit).pipe(
+                Effect.mapError(({ cause }) => failed(cause))
+            )
+        )
+    );
 
 /**
  * An agent of its own, so that the delivery owns the socket: a request that is given up before the socket has connected
@@ -113,7 +116,7 @@ export const sendWebPush = Effect.fn("sendWebPush")(function* (
     const host = hostOf(target);
     const port = Number(target.port) || 443;
     const end = (yield* deliveryEnd).signal;
-    const tunnel = proxy ? yield* openTunnel(proxy, target, limit, end) : undefined;
+    const tunnel = proxy ? yield* openTunnel(proxy, target, limit) : undefined;
     const spent = (yield* Clock.currentTimeMillis) - started;
 
     const answer = yield* exchange(

@@ -111,7 +111,9 @@ export function monitorSocketHandler(
     });
 
     const checkProxy = (userID: number, monitor: { type: string; proxyId?: unknown; ignoreTls?: unknown }) =>
-        legacyRequest(() => resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls));
+        resolveCoreHttpProxy(store, monitor.type, monitor.proxyId, userID, monitor.ignoreTls).pipe(
+            Effect.mapError(({ message, cause }) => new RequestRefused({ message, cause }))
+        );
 
     const addMonitor = Effect.fnUntraced(function* (userID: number, monitor: NewMonitor) {
         const repository = yield* MonitorRepository;
