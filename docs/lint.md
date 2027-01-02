@@ -53,9 +53,8 @@ collection that code later changes. An array literal that holds instances, such 
 - Type-aware rules (the `no-unsafe-*` family, promise rules, `await-thenable`, and so on) do not run inside `.vue`
   files. Syntax rules such as `eqeqeq`, `no-explicit-any`, and `ban-ts-comment` do, in their script blocks.
   `vue-tsc` in `bun run typecheck:ratchet` typechecks them (see [typechecking](typecheck.md)).
-- Type-aware rules read `tsconfig.json`, where `strict` is off, so they miss findings. For example,
-  `no-floating-promises` reports 17 places without the baseline and 21 with `strict` on, such as
-  `scripts/benchmark/startup-memory.ts:193`. Revisit this when #120 turns `strict` on.
+- Type-aware rules read `tsconfig.json`, where `strict` is off, so they can miss findings, for
+  example of `no-floating-promises`. Revisit this when #118 turns `strict` on.
 - oxlint does not read Vue templates. [`scripts/lint/vue-directives.ts`](../scripts/lint/vue-directives.ts) rejects
   `@vue-ignore`, `@vue-skip`, and `@ts-ignore` anywhere in a `.vue` file.
 - `@ts-nocheck` is allowed by lint. The [typecheck ratchet](typecheck.md) stops new ones.
@@ -66,7 +65,7 @@ Each has its reason beside it in `oxlint.config.ts`: `no-control-regex`, `react/
 under `scripts/` and `test/`. `no-empty` accepts an empty `catch` block. The preset allows explicit `any` in test
 files; this repository does not.
 
-`typescript/no-unnecessary-type-assertion` is off until `strict` is on (#120). Type-aware lint reads the tsconfig, where
+`typescript/no-unnecessary-type-assertion` is off until `strict` is on (#118). Type-aware lint reads the tsconfig, where
 `strict` is still off, so it rejects assertions that the [strict ratchet](typecheck.md) requires.
 
 ## The baseline
